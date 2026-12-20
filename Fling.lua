@@ -9,16 +9,16 @@ local Config = require(script.Parent:WaitForChild("Config"))
 
 local Fling = {}
 
+local stepConn: RBXScriptConnection? = nil
 local hbConn: RBXScriptConnection? = nil
 local rsConn: RBXScriptConnection? = nil
-local stepConn: RBXScriptConnection? = nil
 local camInputConn: RBXScriptConnection? = nil
 local savedCollide: { [BasePart]: boolean } = {}
-local safeCF: CFrame? = nil
+local safePos: Vector3? = nil
+local phase = 0.0
 local syncCallback: ((boolean) -> ())? = nil
 local targetLabelCallback: ((string) -> ())? = nil
 
--- Параметры сглаженной камеры (без тряски от вращения персонажа)
 local camYaw = 0.0
 local camPitch = -0.35
 local camDist = 14.0
@@ -87,10 +87,10 @@ function Fling.CycleTarget()
 end
 
 function Fling.Cleanup()
+	if stepConn then stepConn:Disconnect(); stepConn = nil end
 	if hbConn then hbConn:Disconnect(); hbConn = nil end
 	if rsConn then rsConn:Disconnect(); rsConn = nil end
-	if stepConn then stepConn:Disconnect(); stepConn = nil end
-	safeCF = nil
+	safePos = nil
 	restoreCollisions()
 	restoreCamera()
 end
@@ -108,16 +108,15 @@ function Fling.SetEnabled(state: boolean)
 		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 		hum.AutoRotate = false
-		safeCF = hrp.CFrame
+		safePos = hrp.Position
 		camFocusPos = hrp.Position + Vector3.new(0, 2, 0)
+		phase = 0.0
 
-		-- Инициализация углов камеры из текущего обзора
 		local look = camera.CFrame.LookVector
 		camYaw = math.atan2(-look.X, -look.Z)
 		camPitch = math.clamp(math.asin(math.clamp(look.Y, -0.95, 0.95)), -1.35, 1.35)
 		camDist = math.clamp((camera.CFrame.Position - camFocusPos).Magnitude, 6, 32)
 
-		-- Поворот камеры правой кнопкой мыши и зум колесом в режиме Anti-Shake
 		camInputConn = UserInputService.InputChanged:Connect(function(inp)
 			if not Config.Fling_AntiShake then return end
 			if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
@@ -128,10 +127,15 @@ function Fling.SetEnabled(state: boolean)
 			end
 		end)
 
-		-- NoClip конечностей при сохранении коллизии HumanoidRootPart для передачи удара
-		stepConn = RunService.Stepped:Connect(function()
+		-- 1. PRE-PHYSICS (Stepped): выставляем коллизии, смещение на удар и боевой импульс до расчёта солвера
+		stepConn = RunService.Stepped:Connect(function(_, dt)
 			local c = player.Character
-			if not c then return end
+			local root, humanoid = getParts(player)
+			if not c or not root or not humanoid or humanoid.Health <= 0 then
+				Fling.SetEnabled(false)
+				return
+			end
+
 			for _, inst in c:GetDescendants() do
 				if inst:IsA("BasePart") then
 					if savedCollide[inst] == nil then
@@ -142,19 +146,11 @@ function Fling.SetEnabled(state: boolean)
 					end
 				end
 			end
-		end)
 
-		-- Основной цикл флинга и привязки к цели
-		hbConn = RunService.Heartbeat:Connect(function()
-			local root, humanoid = getParts(player)
-			if not root or not humanoid or humanoid.Health <= 0 then
-				Fling.SetEnabled(false)
-				return
-			end
+			phase += dt * 48.0
+			local p = Config.Fling_Power
 
-			local targetPos: Vector3? = nil
-
-			-- Режим закрепления за выбранным игроком
+			-- Определение опорной точки (привязка к цели или свободное управление)
 			if Config.Fling_Lock then
 				if not Config.Fling_Target or not Config.Fling_Target.Parent then
 					Config.Fling_Target = Fling.GetNextTarget(nil)
@@ -166,54 +162,55 @@ function Fling.SetEnabled(state: boolean)
 				if Config.Fling_Target then
 					local tHrp, tHum = getParts(Config.Fling_Target)
 					if tHrp and tHum and tHum.Health > 0 then
-						-- Упреждение по движению цели для плотного попадания хитбоксом
-						local lead = tHrp.AssemblyLinearVelocity * 0.11
-						targetPos = tHrp.Position + lead
+						local lead = tHrp.AssemblyLinearVelocity * 0.13
+						safePos = tHrp.Position + lead
 					end
 				end
-			end
-
-			if targetPos then
-				safeCF = CFrame.new(targetPos) * root.CFrame.Rotation
-				root.CFrame = safeCF
 			else
-				local curPos = root.Position
-				if safeCF and (curPos - safeCF.Position).Magnitude > 18 then
-					root.CFrame = safeCF
-					curPos = safeCF.Position
+				if not safePos or (root.Position - safePos).Magnitude > 14 then
+					safePos = root.Position
+				else
+					safePos = root.Position
 				end
-				safeCF = CFrame.new(curPos) * root.CFrame.Rotation
 			end
 
-			-- Гашение линейного разгона, чтобы не улететь самому
-			local vel = root.AssemblyLinearVelocity
-			if targetPos or vel.Magnitude > 90 then
-				root.AssemblyLinearVelocity = Vector3.zero
-			else
-				root.AssemblyLinearVelocity = Vector3.new(vel.X, math.clamp(vel.Y, -30, 30), vel.Z)
-			end
+			if not safePos then return end
 
-			-- Усиленный многоосевой импульс вращения
-			local p = Config.Fling_Power
-			root.AssemblyAngularVelocity = Vector3.new(p * 0.45, p, p * 0.45)
+			-- Спиральный проход сквозь центр масс цели (удар снизу-сбоку под углом, чтобы цель не стояла сверху)
+			local sweepOffset = Vector3.new(
+				math.cos(phase) * 1.35,
+				math.sin(phase * 1.7) * 0.85,
+				math.sin(phase) * 1.35
+			)
+			local tiltRot = CFrame.Angles(phase * 1.3, phase * 2.1, phase * 0.9)
+			root.CFrame = CFrame.new(safePos + sweepOffset) * tiltRot
+
+			-- Инъекция линейного + вращательного импульса прямо перед физическим тиком
+			local strikeDir = Vector3.new(math.cos(phase + 1.57), 0.75, math.sin(phase + 1.57)).Unit
+			root.AssemblyLinearVelocity = strikeDir * p
+			root.AssemblyAngularVelocity = Vector3.new(p, p, p)
 		end)
 
-		-- Подавление тряски камеры и страховка координат на рендере
+		-- 2. POST-PHYSICS (Heartbeat): сразу после передачи импульса возвращаем персонажа и гасим отдачу
+		hbConn = RunService.Heartbeat:Connect(function()
+			local root = getParts(player)
+			if not root or not safePos then return end
+
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = CFrame.new(safePos) * root.CFrame.Rotation
+		end)
+
+		-- 3. RENDER (RenderStepped): удерживаем плавную камеру без тряски
 		rsConn = RunService.RenderStepped:Connect(function(dt)
 			local root = getParts(player)
-			if not root or not safeCF then return end
+			if not root or not safePos then return end
 
-			if Config.Fling_Lock and safeCF then
-				root.CFrame = CFrame.new(safeCF.Position) * root.CFrame.Rotation
-				root.AssemblyLinearVelocity = Vector3.zero
-			elseif root.AssemblyLinearVelocity.Magnitude > 90 then
-				root.AssemblyLinearVelocity = Vector3.zero
-				root.CFrame = safeCF
-			end
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.CFrame = CFrame.new(safePos) * root.CFrame.Rotation
 
 			if Config.Fling_AntiShake then
 				camera.CameraType = Enum.CameraType.Scriptable
-				local desiredFocus = safeCF.Position + Vector3.new(0, 2, 0)
+				local desiredFocus = safePos + Vector3.new(0, 2, 0)
 				camFocusPos = camFocusPos:Lerp(desiredFocus, math.clamp(dt * 28, 0, 1))
 				local rot = CFrame.fromEulerAnglesYXZ(camPitch, camYaw, 0)
 				local camPos = camFocusPos - (rot.LookVector * camDist)
@@ -236,7 +233,9 @@ function Fling.SetEnabled(state: boolean)
 		if hrp then
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
-			if safeCF then
+			if safePos then
+				hrp.CFrame = CFrame.new(safePos)
+			else
 				hrp.CFrame = CFrame.new(hrp.Position)
 			end
 		end
@@ -253,3 +252,4 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 
 return Fling
+
