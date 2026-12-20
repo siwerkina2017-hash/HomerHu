@@ -209,6 +209,20 @@ local function drawBone(line: Frame, a: Vector3, b: Vector3, col: Color3)
 	drawLine2D(line, Vector2.new(p1.X, p1.Y), Vector2.new(p2.X, p2.Y), col, 1.5)
 end
 
+local function getTracerStart(myHrp: BasePart?): Vector2
+	local vpSize = camera.ViewportSize
+	local mode = Config.MM2_TracerOrigin
+	if mode == "Crosshair" then
+		return Vector2.new(vpSize.X * 0.5, vpSize.Y * 0.5)
+	elseif mode == "Character" and myHrp then
+		local p2d, onScr = camera:WorldToViewportPoint(myHrp.Position)
+		if onScr and p2d.Z > 0 then
+			return Vector2.new(p2d.X, p2d.Y)
+		end
+	end
+	return Vector2.new(vpSize.X * 0.5, vpSize.Y)
+end
+
 function Visuals.Init(parentGui: ScreenGui)
 	if renderConn then renderConn:Disconnect() end
 	local layer = Instance.new("Folder")
@@ -285,8 +299,7 @@ function Visuals.Init(parentGui: ScreenGui)
 		end
 
 		local baseAccent = Config.GetAccentColor()
-		local vpSize = camera.ViewportSize
-		local screenBottom = Vector2.new(vpSize.X * 0.5, vpSize.Y)
+		local tracerStart = getTracerStart(myHrp)
 
 		for _, target in Players:GetPlayers() do
 			if target == player then continue end
@@ -313,18 +326,17 @@ function Visuals.Init(parentGui: ScreenGui)
 			if showByMM2 and roleInfo and Config.MM2_Highlight then
 				if vis.highlight.Adornee ~= cCache.char then vis.highlight.Adornee = cCache.char end
 				vis.highlight.FillColor = roleInfo.color
-				vis.highlight.OutlineColor = roleInfo.color
-				vis.highlight.FillTransparency = math.clamp(Config.MM2_ChamsAlpha / 100, 0, 1)
-				if not vis.highlight.Enabled then vis.highlight.Enabled = true end
-			elseif vis.highlight.Enabled then
-				vis.highlight.Enabled = false
-			end
-
-			if not generalOn and not showByMM2 then
-				if vis.container.Visible then vis.container.Visible = false end
-				continue
-			end
-			local top2D, onTop = camera:WorldToViewportPoint(cCache.head.Position + Vector3.new(0, 0.65, 0))
+vis.highlight.OutlineColor = roleInfo.color
+vis.highlight.FillTransparency = math.clamp(Config.MM2_ChamsAlpha / 100, 0, 1)
+if not vis.highlight.Enabled then vis.highlight.Enabled = true end
+elseif vis.highlight.Enabled then
+vis.highlight.Enabled = false
+end
+if not generalOn and not showByMM2 then
+if vis.container.Visible then vis.container.Visible = false end
+continue
+end
+local top2D, onTop = camera:WorldToViewportPoint(cCache.head.Position + Vector3.new(0, 0.65, 0))
 local bot2D, onBot = camera:WorldToViewportPoint(cCache.hrp.Position - Vector3.new(0, 3.0, 0))
 if (not onTop and not onBot) or top2D.Z <= 0 then
 if vis.container.Visible then vis.container.Visible = false end
@@ -369,7 +381,10 @@ end
 end
 end
 if showByMM2 and roleInfo and Config.MM2_Tracers and roleInfo.role ~= "INNOCENT" then
-drawLine2D(vis.tracer, screenBottom, Vector2.new(bot2D.X, bot2D.Y), roleInfo.color, 1.3)
+local targetEnd = (Config.MM2_TracerOrigin == "Crosshair")
+and Vector2.new((top2D.X + bot2D.X) * 0.5, (top2D.Y + bot2D.Y) * 0.5)
+or Vector2.new(bot2D.X, bot2D.Y)
+drawLine2D(vis.tracer, tracerStart, targetEnd, roleInfo.color, 1.3)
 elseif vis.tracer.Visible then
 vis.tracer.Visible = false
 end
