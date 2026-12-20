@@ -9,7 +9,6 @@ local Config  = require(folder:WaitForChild("Config"))
 local UI      = require(folder:WaitForChild("UI"))
 local Flight  = require(folder:WaitForChild("Flight"))
 local Visuals = require(folder:WaitForChild("Visuals"))
-local Fling   = require(folder:WaitForChild("Fling"))
 
 local app = UI.Build()
 Visuals.Init(app.gui)
@@ -17,7 +16,6 @@ Visuals.Init(app.gui)
 app.AddSection(58, "FEATURES")
 local pageMovement = app.AddTab("Movement", "Movement", 78)
 local pageVisuals  = app.AddTab("Visuals",  "Visuals",  114)
-local pageCombat   = app.AddTab("Combat",   "Combat",   150)
 
 -- Movement
 local boxFly = app.AddGroupBox(pageMovement, "Flight Controller", 1, 0, 124)
@@ -87,58 +85,9 @@ for i, preset in ipairs(Config.COLOR_PRESETS) do
 	end)
 end
 
--- Combat (Fling + Anti-Shake + Target Lock)
-local boxFling = app.AddGroupBox(pageCombat, "Touch Fling", 1, 0, 188)
-Fling.BindUI(app.AddToggle(
-	boxFling, 38, "Enable Fling", false,
-	function(v) Fling.SetEnabled(v) end,
-	function() return Config.Fling_Bind end,
-	function(k) Config.Fling_Bind = k end,
-	"Fling"
-))
-app.AddToggle(boxFling, 70, "Full NoClip", Config.Fling_NoClip, function(v)
-	Config.Fling_NoClip = v
-	if not v then Fling.Cleanup() end
-end, nil, nil, nil)
-app.AddToggle(boxFling, 102, "Anti-Shake Cam", Config.Fling_AntiShake, function(v)
-	Config.Fling_AntiShake = v
-end, nil, nil, nil)
-app.AddSlider(boxFling, 138, "Fling Power", Config.Fling_Min, Config.Fling_Max, Config.Fling_Power, function(v)
-	Config.Fling_Power = v
-end)
-
-local boxTarget = app.AddGroupBox(pageCombat, "Target Lock", 2, 0, 112)
-app.AddToggle(boxTarget, 38, "Lock To Target", Config.Fling_Lock, function(v)
-	Config.Fling_Lock = v
-	if v and not Config.Fling_Target then
-		Fling.CycleTarget()
-	end
-end, nil, nil, nil)
-
-local targetBtn = Instance.new("TextButton")
-targetBtn.Size = UDim2.new(1, -20, 0, 28)
-targetBtn.Position = UDim2.new(0, 10, 0, 72)
-targetBtn.BackgroundColor3 = Color3.fromRGB(22, 30, 46)
-targetBtn.Text = "Target: None (Click)"
-targetBtn.TextColor3 = Color3.fromRGB(232, 238, 248)
-targetBtn.Font = Enum.Font.GothamBold
-targetBtn.TextSize = 11
-targetBtn.Parent = boxTarget
-Instance.new("UICorner", targetBtn).CornerRadius = UDim.new(0, 5)
-Instance.new("UIStroke", targetBtn).Color = Color3.fromRGB(28, 39, 58)
-
-Fling.BindTargetLabel(function(name: string)
-	targetBtn.Text = "Target: " .. name
-end)
-
-targetBtn.MouseButton1Click:Connect(function()
-	Fling.CycleTarget()
-end)
-
 -- Сброс при респавне
 player.CharacterAdded:Connect(function()
 	Flight.SetEnabled(false)
-	Fling.SetEnabled(false)
 end)
 
 -- Горячие клавиши и перехват биндов
@@ -163,7 +112,5 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 	elseif Config.ESP_Bind and inp.KeyCode == Config.ESP_Bind then
 		Config.ESP_Enabled = not Config.ESP_Enabled
 		syncEspUI(Config.ESP_Enabled)
-	elseif Config.Fling_Bind and inp.KeyCode == Config.Fling_Bind then
-		Fling.SetEnabled(not Config.Fling_Enabled)
 	end
 end)
