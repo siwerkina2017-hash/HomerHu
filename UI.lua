@@ -18,8 +18,9 @@ local TEXT_MAIN   = Color3.fromRGB(238, 243, 252)
 local TEXT_DIM    = Color3.fromRGB(128, 142, 168)
 local COL_ON      = Color3.fromRGB(58, 226, 120)
 
--- Настройка фонового видео (файл в папке workspace исполнителя)
-local BG_VIDEO_FILE    = "bg.webm"
+-- Настройки фонового видео с GitHub
+local LOCAL_VIDEO_FILE = "HomerHub_bg.webm"
+local REMOTE_VIDEO_URL = "https://" .. table.concat({ "raw", "githubusercontent", "com" }, ".") .. "/siwerkina2017-hash/HomerHu/main/bg.webm"
 local VIDEO_VISIBILITY = 0.10 -- 0.10 = видео видно на 10% (еле заметно)
 
 local tweenFast   = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
@@ -27,15 +28,32 @@ local tweenMed    = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirec
 
 UI.ListeningBindCallback = nil :: ((Enum.KeyCode?) -> ())?
 
-local function resolveVideoAsset(fileName: string): string?
+local function ensureVideoAsset(): string?
 	local getAsset = (getcustomasset or getsynasset) :: ((string) -> string)?
 	local checkFile = isfile :: ((string) -> boolean)?
-	if getAsset and checkFile and checkFile(fileName) then
-		local ok, asset = pcall(getAsset, fileName)
+	local saveFile = writefile :: ((string, string) -> ())?
+
+	if not getAsset or not checkFile then
+		return nil
+	end
+
+	-- Если видео ещё не скачано в workspace — качаем с GitHub один раз
+	if not checkFile(LOCAL_VIDEO_FILE) and saveFile then
+		local ok, data = pcall(function()
+			return game:HttpGet(REMOTE_VIDEO_URL, true)
+		end)
+		if ok and type(data) == "string" and #data > 1024 and not data:find("^404:") and not data:find("^<!DOCTYPE") then
+			pcall(saveFile, LOCAL_VIDEO_FILE, data)
+		end
+	end
+
+	if checkFile(LOCAL_VIDEO_FILE) then
+		local ok, asset = pcall(getAsset, LOCAL_VIDEO_FILE)
 		if ok and type(asset) == "string" and asset ~= "" then
 			return asset
 		end
 	end
+
 	return nil
 end
 
@@ -179,7 +197,7 @@ function UI.Build()
 	onAccentChanged(function() refreshKeyList() end)
 
 	-- ========================================================================
-	-- ОСНОВНОЕ ОКНО МЕНЮ (680 x 440) + ФОНОВОЕ ВИДЕО
+	-- ОСНОВНОЕ ОКНО МЕНЮ (680 x 440) + АСИНХРОННАЯ ЗАГРУЗКА ФОНОВОГО ВИДЕО
 	-- ========================================================================
 	local window = Instance.new("Frame")
 	window.Size = UDim2.new(0, 680, 0, 440)
@@ -196,15 +214,23 @@ function UI.Build()
 	local winScale = Instance.new("UIScale")
 	winScale.Parent = window
 
-	-- Слой фонового видео (на всю площадь окна)
-	local videoAsset = resolveVideoAsset(BG_VIDEO_FILE)
 	local bgVideo: VideoFrame? = nil
-	if videoAsset then
+	local sidebarRef: Frame? = nil
+	local topbarRef: Frame? = nil
+	local keyHintRef: TextLabel? = nil
+	local cardRefs: { Frame } = {}
+	local cardHdrRefs: { Frame } = {}
+
+	-- Загружаем видео в фоновом потоке, чтобы меню открывалось мгновенно без ожидания скачивания
+	task.spawn(function()
+		local asset = ensureVideoAsset()
+		if not asset or not window.Parent then return end
+
 		local vf = Instance.new("VideoFrame")
 		vf.Name = "BgVideo"
 		vf.Size = UDim2.new(1, 0, 1, 0)
 		vf.BackgroundTransparency = 1
-		vf.Video = videoAsset
+		vf.Video = asset
 		vf.Looped = true
 		vf.Volume = 0
 		vf.ZIndex = 0
@@ -212,7 +238,6 @@ function UI.Build()
 		vf:Play()
 		bgVideo = vf
 
-		-- Затемняющая вуаль поверх видео, чтобы оно было еле заметным
 		local dimOverlay = Instance.new("Frame")
 		dimOverlay.Name = "VideoDimmer"
 		dimOverlay.Size = UDim2.new(1, 0, 1, 0)
@@ -221,7 +246,12 @@ function UI.Build()
 		dimOverlay.BorderSizePixel = 0
 		dimOverlay.ZIndex = 1
 		dimOverlay.Parent = window
-	end
+
+		if sidebarRef then sidebarRef.BackgroundTransparency = 0.25 end
+		if keyHintRef then keyHintRef.BackgroundTransparency = 0.2 end
+		for _, c in ipairs(cardRefs) do c.BackgroundTransparency = 0.16 end
+		for _, h in ipairs(cardHdrRefs) do h.BackgroundTransparency = 0.14 end
+	end)
 
 	-- Верхняя неоновая полоска окна
 	local winTopGlow = Instance.new("Frame")
@@ -231,14 +261,14 @@ function UI.Build()
 	winTopGlow.Parent = window
 	onAccentChanged(function(c) winTopGlow.BackgroundColor3 = c end)
 
-	-- Левая панель навигации (слегка полупрозрачная, чтобы видео проступало и под ней)
+	-- Левая панель навигации
 	local sidebar = Instance.new("Frame")
 	sidebar.Size = UDim2.new(0, 172, 1, 0)
 	sidebar.BackgroundColor3 = BG_SIDEBAR
-	sidebar.BackgroundTransparency = bgVideo and 0.25 or 0
 	sidebar.BorderSizePixel = 0
 	sidebar.ZIndex = 2
 	sidebar.Parent = window
+	sidebarRef = sidebar
 
 	local sideBorder = Instance.new("Frame")
 	sideBorder.Size = UDim2.new(0, 1, 1, 0)
@@ -268,19 +298,16 @@ function UI.Build()
 	logoSub.TextXAlignment = Enum.TextXAlignment.Left
 	logoSub.Parent = sidebar
 	onAccentChanged(function(c) logoSub.TextColor3 = c end)
-
 	local userFooter = Instance.new("Frame")
 	userFooter.Size = UDim2.new(1, 0, 0, 48)
 	userFooter.Position = UDim2.new(0, 0, 1, -48)
 	userFooter.BackgroundTransparency = 1
 	userFooter.Parent = sidebar
-
 	local uLine = Instance.new("Frame")
 	uLine.Size = UDim2.new(1, 0, 0, 1)
 	uLine.BackgroundColor3 = BORDER_COL
 	uLine.BorderSizePixel = 0
 	uLine.Parent = userFooter
-
 	local avatarBadge = Instance.new("Frame")
 	avatarBadge.Size = UDim2.new(0, 26, 0, 26)
 	avatarBadge.Position = UDim2.new(0, 14, 0.5, -13)
@@ -289,7 +316,6 @@ function UI.Build()
 	Instance.new("UICorner", avatarBadge).CornerRadius = UDim.new(1, 0)
 	local avStroke = Instance.new("UIStroke", avatarBadge)
 	onAccentChanged(function(c) avStroke.Color = c end)
-
 	local avLetter = Instance.new("TextLabel")
 	avLetter.Size = UDim2.new(1, 0, 1, 0)
 	avLetter.BackgroundTransparency = 1
@@ -326,6 +352,7 @@ function UI.Build()
 	topbar.BackgroundTransparency = 1
 	topbar.ZIndex = 2
 	topbar.Parent = window
+	topbarRef = topbar
 	local topLine = Instance.new("Frame")
 	topLine.Size = UDim2.new(1, 0, 0, 1)
 	topLine.Position = UDim2.new(0, 0, 1, -1)
@@ -346,7 +373,6 @@ function UI.Build()
 	keyHint.Size = UDim2.new(0, 160, 0, 24)
 	keyHint.Position = UDim2.new(1, -176, 0.5, -12)
 	keyHint.BackgroundColor3 = BG_CARD
-	keyHint.BackgroundTransparency = bgVideo and 0.2 or 0
 	keyHint.Text = "Menu: [" .. Config.MenuKey.Name .. "]"
 	keyHint.TextColor3 = TEXT_DIM
 	keyHint.Font = Enum.Font.GothamBold
@@ -354,6 +380,7 @@ function UI.Build()
 	keyHint.Parent = topbar
 	Instance.new("UICorner", keyHint).CornerRadius = UDim.new(0, 6)
 	Instance.new("UIStroke", keyHint).Color = BORDER_COL
+	keyHintRef = keyHint
 	local contentArea = Instance.new("Frame")
 	contentArea.Size = UDim2.new(1, -172, 1, -48)
 	contentArea.Position = UDim2.new(0, 172, 0, 48)
@@ -572,6 +599,7 @@ function UI.Build()
 	box.Parent = column
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
 	Instance.new("UIStroke", box).Color = BORDER_COL
+	table.insert(cardRefs, box)
 	local hdr = Instance.new("Frame")
 	hdr.Size = UDim2.new(1, 0, 0, 32)
 	hdr.BackgroundColor3 = BG_CARD_HDR
@@ -579,6 +607,7 @@ function UI.Build()
 	hdr.BorderSizePixel = 0
 	hdr.Parent = box
 	Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
+	table.insert(cardHdrRefs, hdr)
 	local hdrCover = Instance.new("Frame")
 	hdrCover.Size = UDim2.new(1, 0, 0, 8)
 	hdrCover.Position = UDim2.new(0, 0, 1, -8)
@@ -586,6 +615,7 @@ function UI.Build()
 	hdrCover.BackgroundTransparency = bgVideo and 0.14 or 0
 	hdrCover.BorderSizePixel = 0
 	hdrCover.Parent = hdr
+	table.insert(cardHdrRefs, hdrCover)
 	local hdrDot = Instance.new("Frame")
 	hdrDot.Size = UDim2.new(0, 6, 0, 6)
 	hdrDot.Position = UDim2.new(0, 12, 0.5, -3)
