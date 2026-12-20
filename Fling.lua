@@ -3,7 +3,6 @@ local Players    = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
 local Config = require(script.Parent:WaitForChild("Config"))
 
 local Fling = {}
@@ -12,7 +11,6 @@ local stepConn: RBXScriptConnection? = nil
 local hbConn: RBXScriptConnection? = nil
 local thrust: BodyThrust? = nil
 local savedCollide: { [BasePart]: boolean } = {}
-local savedPhys: { [BasePart]: PhysicalProperties? } = {}
 local syncCallback: ((boolean) -> ())? = nil
 local targetLabelCallback: ((string) -> ())? = nil
 
@@ -25,20 +23,13 @@ local function getParts(targetPlayer: Player?): (BasePart?, Humanoid?)
 	return hrp, hum
 end
 
-local function restoreParts()
+local function restoreCollisions()
 	for part, orig in savedCollide do
 		if part and part.Parent then
 			part.CanCollide = orig
 		end
 	end
 	table.clear(savedCollide)
-
-	for part, phys in savedPhys do
-		if part and part.Parent then
-			part.CustomPhysicalProperties = phys
-		end
-	end
-	table.clear(savedPhys)
 end
 
 function Fling.GetNextTarget(current: Player?): Player?
@@ -77,7 +68,7 @@ function Fling.Cleanup()
 	if stepConn then stepConn:Disconnect(); stepConn = nil end
 	if hbConn then hbConn:Disconnect(); hbConn = nil end
 	if thrust then thrust:Destroy(); thrust = nil end
-	restoreParts()
+	restoreCollisions()
 end
 
 function Fling.SetEnabled(state: boolean)
@@ -90,28 +81,17 @@ function Fling.SetEnabled(state: boolean)
 
 	if state and char and hrp and hum then
 		Fling.Cleanup()
-
-		-- Штатная камера остаётся полностью свободной
-		camera.CameraType = Enum.CameraType.Custom
-		camera.CameraSubject = hum
-
 		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 		hum.AutoRotate = false
 
-		-- Максимальная плотность + нулевое трение для жёсткой передачи удара
-		savedPhys[hrp] = hrp.CustomPhysicalProperties
-		hrp.CustomPhysicalProperties = PhysicalProperties.new(100, 0.0, 1.0, 100, 100)
-
-		-- Классический BodyThrust (создаёт непрерывный крутящий момент в физике)
 		local bt = Instance.new("BodyThrust")
-		bt.Name = "HomerFlingThrust"
+		bt.Name = "TouchFlingThrust"
 		bt.Force = Vector3.new(Config.Fling_Power, 0, Config.Fling_Power)
 		bt.Location = hrp.Position
 		bt.Parent = hrp
 		thrust = bt
 
-		-- NoClip всех частей персонажа в каждом кадре физики
 		stepConn = RunService.Stepped:Connect(function()
 			local c = player.Character
 			if not c then return end
@@ -127,7 +107,6 @@ function Fling.SetEnabled(state: boolean)
 			end
 		end)
 
-		-- Жёсткая раскрутка без обнуления (реплицируется на сервер и выбивает любую цель)
 		hbConn = RunService.Heartbeat:Connect(function()
 			local root, humanoid = getParts(player)
 			if not root or not humanoid or humanoid.Health <= 0 then
@@ -141,7 +120,6 @@ function Fling.SetEnabled(state: boolean)
 				thrust.Location = root.Position
 			end
 
-			-- Если включён Lock To Target — привязываем позицию прямо к выбранному игроку
 			if Config.Fling_Lock then
 				if not Config.Fling_Target or not Config.Fling_Target.Parent then
 					Config.Fling_Target = Fling.GetNextTarget(nil)
@@ -152,18 +130,16 @@ function Fling.SetEnabled(state: boolean)
 				if Config.Fling_Target then
 					local tHrp, tHum = getParts(Config.Fling_Target)
 					if tHrp and tHum and tHum.Health > 0 then
-						local lead = tHrp.AssemblyLinearVelocity * 0.12
-						root.CFrame = CFrame.new(tHrp.Position + lead) * root.CFrame.Rotation
+						root.CFrame = CFrame.new(tHrp.Position + tHrp.AssemblyLinearVelocity * 0.12) * root.CFrame.Rotation
 					end
 				end
 			end
 
-			-- Подаём жёсткую угловую скорость и гасим только вертикальный вылет в космос
 			local vel = root.AssemblyLinearVelocity
 			root.AssemblyLinearVelocity = Vector3.new(
-				math.clamp(vel.X, -220, 220),
-				math.clamp(vel.Y, -45, 45),
-				math.clamp(vel.Z, -220, 220)
+				math.clamp(vel.X, -200, 200),
+				math.clamp(vel.Y, -50, 50),
+				math.clamp(vel.Z, -200, 200)
 			)
 			root.AssemblyAngularVelocity = Vector3.new(p, p, p)
 		end)
@@ -173,20 +149,13 @@ function Fling.SetEnabled(state: boolean)
 			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
 			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
 			if not Config.Fly_Enabled then
-				hum.PlatformStand = false
 				hum.AutoRotate = true
-				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 			end
 		end
 		if hrp then
-			-- Несколько кадров гасим остаточную инерцию после остановки вращения
-			local pos = hrp.Position
-			for _ = 1, 3 do
-				hrp.AssemblyLinearVelocity = Vector3.zero
-				hrp.AssemblyAngularVelocity = Vector3.zero
-				hrp.CFrame = CFrame.new(pos)
-				task.wait()
-			end
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
+			hrp.CFrame = CFrame.new(hrp.Position)
 		end
 	end
 end
