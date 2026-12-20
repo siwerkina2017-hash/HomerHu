@@ -30,6 +30,8 @@ local function getDirection(): Vector3
 	if UserInputService:IsKeyDown(Enum.KeyCode.S) then dir -= cf.LookVector end
 	if UserInputService:IsKeyDown(Enum.KeyCode.D) then dir += cf.RightVector end
 	if UserInputService:IsKeyDown(Enum.KeyCode.A) then dir -= cf.RightVector end
+	if UserInputService:IsKeyDown(Enum.KeyCode.Space) then dir += Vector3.yAxis end
+	if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then dir -= Vector3.yAxis end
 	return dir.Magnitude > 0 and dir.Unit or Vector3.zero
 end
 
@@ -56,17 +58,24 @@ function Flight.SetEnabled(state: boolean)
 		hum.PlatformStand = true
 
 		local att = Instance.new("Attachment")
+		att.Name = "HomerFlyAtt"
 		att.Parent = hrp
 		flyAtt = att
 
 		local lv = Instance.new("LinearVelocity")
+		lv.Name = "HomerFlyVel"
 		lv.Attachment0 = att
-		lv.MaxForce = math.huge
+		lv.RelativeTo = Enum.ActuatorRelativeTo.World
+		lv.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+		lv.ForceLimitsEnabled = true
+		lv.ForceLimitMode = Enum.ForceLimitMode.Magnitude
+		lv.MaxForce = 1e6
 		lv.VectorVelocity = Vector3.zero
 		lv.Parent = hrp
 		linearVel = lv
 
 		local ao = Instance.new("AlignOrientation")
+		ao.Name = "HomerFlyOri"
 		ao.Mode = Enum.OrientationAlignmentMode.OneAttachment
 		ao.Attachment0 = att
 		ao.RigidityEnabled = true
@@ -81,9 +90,14 @@ function Flight.SetEnabled(state: boolean)
 				Flight.SetEnabled(false)
 				return
 			end
-			humanoid.AutoRotate = false
-			humanoid.PlatformStand = true
-			linearVel.VectorVelocity = getDirection() * Config.Speed
+
+			local speed = tonumber(Config.Speed) or 60
+			local targetVel = getDirection() * speed
+
+			linearVel.MaxForce = 1e6
+			linearVel.VectorVelocity = targetVel
+			root.AssemblyLinearVelocity = targetVel
+
 			if alignOri then
 				alignOri.CFrame = camera.CFrame.Rotation
 			end
