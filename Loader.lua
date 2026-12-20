@@ -6,7 +6,7 @@ local REPO   = "HomerHu"
 local BRANCH = "main"
 
 local BASE_URL = "https://" .. HOST .. "/" .. OWNER .. "/" .. REPO .. "/" .. BRANCH .. "/"
-local FILES    = { "Config", "UI", "Flight", "Visuals", "Fling" }
+local FILES    = { "Config", "UI", "Flight", "Visuals" }
 
 local cache = {}
 local virtualFolder = Instance.new("Folder")
