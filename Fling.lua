@@ -113,32 +113,51 @@ function Fling.SetEnabled(state: boolean)
 		resetCamera()
 
 		local hrp, hum = getRoot()
-		if hrp then
-			local safePos = hrp.Position
-			-- Гасим остаточную скорость в течение 3 кадров до включения коллизий, чтобы не умереть от удара об пол
+		if hrp and hum then
+			local safePos = hrp.Position + Vector3.new(0, 1.5, 0)
+			-- Блокируем состояния падения и обнуляем импульс в течение 6 кадров (Pre + Post physics)
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+
 			task.spawn(function()
-				for _ = 1, 3 do
-					local r = getRoot()
+				for _ = 1, 6 do
+					local r, h = getRoot()
 					if r then
 						r.AssemblyLinearVelocity = Vector3.zero
 						r.AssemblyAngularVelocity = Vector3.zero
 						r.CFrame = CFrame.new(safePos) * r.CFrame.Rotation
 					end
+					if h then
+						h:ChangeState(Enum.HumanoidStateType.GettingUp)
+					end
+					RunService.Stepped:Wait()
+					if r then
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.AssemblyAngularVelocity = Vector3.zero
+					end
 					RunService.Heartbeat:Wait()
 				end
+
 				restoreCollisions()
+
 				local r, h = getRoot()
 				if r and not Config.Fly_Enabled then
 					local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
 					r.CFrame = flatLook.Magnitude > 0.01 and CFrame.lookAt(safePos, safePos + flatLook) or CFrame.new(safePos)
+					r.AssemblyLinearVelocity = Vector3.zero
+					r.AssemblyAngularVelocity = Vector3.zero
 				end
 				if h then
 					h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
 					h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+					h:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
 					if not Config.Fly_Enabled then
 						h.PlatformStand = false
 						h.AutoRotate = true
 						h:ChangeState(Enum.HumanoidStateType.Running)
+					else
+						h.AutoRotate = false
 					end
 				end
 				stopping = false
@@ -156,7 +175,6 @@ function Fling.SetEnabled(state: boolean)
 	local startHrp, startHum = getRoot()
 	if not startHrp or not startHum then return end
 
-	-- Штатная камера остаётся полностью управляемой (мышь, ShiftLock, зум), тряска гасится через CameraOffset
 	camera.CameraType = Enum.CameraType.Custom
 	camera.CameraSubject = startHum
 	local smoothPos = startHrp.Position
@@ -220,7 +238,6 @@ function Fling.SetEnabled(state: boolean)
 			end
 		end
 
-		-- Сохраняем текущую скорость (включая скорость полёта от Flight)
 		local baseVel = hrp.AssemblyLinearVelocity
 		local power = Config.Fling_Power
 		spinAngle += dt * 40.0
@@ -229,13 +246,11 @@ function Fling.SetEnabled(state: boolean)
 			and Vector3.new(baseVel.X, 0.45, baseVel.Z).Unit
 			or Vector3.new(math.cos(spinAngle), 0.45, math.sin(spinAngle)).Unit
 
-		-- 1. Инъекция импульса перед физическим тиком
 		hrp.AssemblyLinearVelocity = outDir * power
 		hrp.AssemblyAngularVelocity = Vector3.new(power, power, power)
 
 		RunService.RenderStepped:Wait()
 
-		-- 2. Мгновенный возврат базовой скорости (если флинг уже выключили во время ожидания — обнуляем в ноль)
 		if not hrp or not hrp.Parent then return end
 		if not Config.Fling_Enabled or stopping then
 			hrp.AssemblyLinearVelocity = Vector3.zero
