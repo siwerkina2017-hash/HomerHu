@@ -1,4 +1,12 @@
--- Loader.lua — положить в корень siwerkina2017-hash/HomerHu (ветка main)
+-- Loader.lua — чистый запуск с принудительной очисткой кэша
+
+local Players = game:GetService("Players")
+local pg = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+-- Очистка старого интерфейса и глобальных таблиц кэша
+local oldUi = pg:FindFirstChild("HOMERHUB_UI")
+if oldUi then oldUi:Destroy() end
+_G.HomerHubCache = nil
 
 local HOST   = table.concat({ "raw", "githubusercontent", "com" }, ".")
 local OWNER  = "siwerkina2017-hash"
@@ -6,16 +14,17 @@ local REPO   = "HomerHu"
 local BRANCH = "main"
 
 local BASE_URL = "https://" .. HOST .. "/" .. OWNER .. "/" .. REPO .. "/" .. BRANCH .. "/"
-local FILES    = { "Config", "UI", "Flight", "Visuals", "Grab" }
+local FILES    = { "Config", "UI", "Flight", "Visuals" }
 
 local cache = {}
 local virtualFolder = Instance.new("Folder")
 virtualFolder.Name = "HomerHub_Virtual"
 
 local function fetch(fileName)
-	local url = BASE_URL .. fileName .. "?t=" .. tostring(math.floor(tick()))
+	local stamp = tostring(os.time()) .. "_" .. tostring(math.random(100000, 999999))
+	local url = BASE_URL .. fileName .. "?nocache=" .. stamp
 	local ok, res = pcall(function()
-		return game:HttpGet(url)
+		return game:HttpGet(url, true)
 	end)
 	if not ok or type(res) ~= "string" or res == "" or res:find("^404:") or res:find("^<!DOCTYPE") then
 		error("[HomerHub] ошибка загрузки " .. url .. " -> " .. tostring(res))
