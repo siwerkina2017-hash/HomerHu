@@ -23,6 +23,14 @@ local R6_LINKS: { { string } } = {
 	{"Torso", "Left Leg"}, {"Torso", "Right Leg"},
 }
 
+type CharCache = {
+	char: Model,
+	hrp: BasePart,
+	head: BasePart,
+	hum: Humanoid,
+	jointPairs: { { BasePart } },
+}
+
 type ESPVisual = {
 	container: Frame,
 	box: Frame,
@@ -33,6 +41,7 @@ type ESPVisual = {
 	tracer: Frame,
 	bones: { Frame },
 	highlight: Highlight,
+	charCache: CharCache?,
 }
 
 local visuals: { [Player]: ESPVisual } = {}
@@ -54,6 +63,40 @@ local function destroyVisual(p: Player)
 		v.highlight:Destroy()
 		visuals[p] = nil
 	end
+end
+
+local function getCharCache(vis: ESPVisual, char: Model): CharCache?
+	if vis.charCache and vis.charCache.char == char and vis.charCache.hrp.Parent == char then
+		return vis.charCache
+	end
+
+	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local head = char:FindFirstChild("Head") :: BasePart?
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hrp or not head or not hum then
+		vis.charCache = nil
+		return nil
+	end
+
+	local links = (hum.RigType == Enum.HumanoidRigType.R15) and R15_LINKS or R6_LINKS
+	local jointPairs: { { BasePart } } = {}
+	for _, pair in ipairs(links) do
+		local pA = char:FindFirstChild(pair[1]) :: BasePart?
+		local pB = char:FindFirstChild(pair[2]) :: BasePart?
+		if pA and pB then
+			table.insert(jointPairs, { pA, pB })
+		end
+	end
+
+	local cache: CharCache = {
+		char = char,
+		hrp = hrp,
+		head = head,
+		hum = hum,
+		jointPairs = jointPairs,
+	}
+	vis.charCache = cache
+	return cache
 end
 
 local function getOrCreateVisual(p: Player): ESPVisual
@@ -134,21 +177,23 @@ local function getOrCreateVisual(p: Player): ESPVisual
 		tracer = tracer,
 		bones = bones,
 		highlight = hl,
+		charCache = nil,
 	}
 	visuals[p] = vis
 	return vis
 end
 
 local function drawLine2D(line: Frame, v1: Vector2, v2: Vector2, col: Color3, thickness: number)
-	local diff = v2 - v1
-	local len = diff.Magnitude
+	local dx = v2.X - v1.X
+	local dy = v2.Y - v1.Y
+	local len = math.sqrt(dx * dx + dy * dy)
 	if len < 1 then
 		line.Visible = false
 		return
 	end
 	line.Position = UDim2.fromOffset((v1.X + v2.X) * 0.5, (v1.Y + v2.Y) * 0.5)
 	line.Size = UDim2.fromOffset(len, thickness)
-	line.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+	line.Rotation = math.deg(math.atan2(dy, dx))
 	line.BackgroundColor3 = col
 	line.Visible = true
 end
@@ -200,7 +245,7 @@ function Visuals.Init(parentGui: ScreenGui)
 		local mm2On = Config.MM2_ESP_Enabled
 		local myHrp = getMyHrp()
 
-		-- 1. Подсветка упавшего пистолета (GunDrop)
+		-- 1. GunDrop (читает мгновенный кэш MM2.FindGunDrop)
 		if gunHighlight and gunLabel then
 			local drop = (mm2On and Config.MM2_GunDrop_ESP) and MM2.FindGunDrop() or nil
 			if drop then
@@ -216,15 +261,15 @@ function Visuals.Init(parentGui: ScreenGui)
 					gunLabel.Visible = false
 				end
 			else
-				gunHighlight.Enabled = false
-				gunLabel.Visible = false
+				if gunHighlight.Enabled then gunHighlight.Enabled = false end
+				if gunLabel.Visible then gunLabel.Visible = false end
 			end
 		end
 
 		if not generalOn and not mm2On then
 			for _, v in visuals do
-				v.container.Visible = false
-				v.highlight.Enabled = false
+				if v.container.Visible then v.container.Visible = false end
+				if v.highlight.Enabled then v.highlight.Enabled = false end
 			end
 			return
 		end
@@ -237,20 +282,18 @@ function Visuals.Init(parentGui: ScreenGui)
 			if target == player then continue end
 			local vis = getOrCreateVisual(target)
 			local char = target.Character
-			local hrp = char and char:FindFirstChild("HumanoidRootPart") :: BasePart?
-			local head = char and char:FindFirstChild("Head") :: BasePart?
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local cCache = char and getCharCache(vis, char) or nil
 
-			if not char or not hrp or not head or not hum or hum.Health <= 0 then
-				vis.container.Visible = false
-				vis.highlight.Enabled = false
+			if not cCache or cCache.hum.Health <= 0 then
+				if vis.container.Visible then vis.container.Visible = false end
+				if vis.highlight.Enabled then vis.highlight.Enabled = false end
 				continue
 			end
 
-			local dist = myHrp and (hrp.Position - myHrp.Position).Magnitude or 0
+			local dist = myHrp and (cCache.hrp.Position - myHrp.Position).Magnitude or 0
 			if dist > Config.ESP_MaxDist then
-				vis.container.Visible = false
-				vis.highlight.Enabled = false
+				if vis.container.Visible then vis.container.Visible = false end
+				if vis.highlight.Enabled then vis.highlight.Enabled = false end
 				continue
 			end
 
@@ -258,24 +301,24 @@ function Visuals.Init(parentGui: ScreenGui)
 			local showByMM2 = roleInfo ~= nil and MM2.ShouldRender(roleInfo)
 
 			if showByMM2 and roleInfo and Config.MM2_Highlight then
-				vis.highlight.Adornee = char
+				vis.highlight.Adornee = cCache.char
 				vis.highlight.FillColor = roleInfo.color
 				vis.highlight.OutlineColor = roleInfo.color
 				vis.highlight.FillTransparency = math.clamp(Config.MM2_ChamsAlpha / 100, 0, 1)
 				vis.highlight.Enabled = true
-			else
+			elseif vis.highlight.Enabled then
 				vis.highlight.Enabled = false
 			end
 
 			if not generalOn and not showByMM2 then
-				vis.container.Visible = false
+				if vis.container.Visible then vis.container.Visible = false end
 				continue
 			end
 
-			local top2D, onTop = camera:WorldToViewportPoint(head.Position + Vector3.new(0, 0.65, 0))
-			local bot2D, onBot = camera:WorldToViewportPoint(hrp.Position - Vector3.new(0, 3.0, 0))
+			local top2D, onTop = camera:WorldToViewportPoint(cCache.head.Position + Vector3.new(0, 0.65, 0))
+			local bot2D, onBot = camera:WorldToViewportPoint(cCache.hrp.Position - Vector3.new(0, 3.0, 0))
 			if (not onTop and not onBot) or top2D.Z <= 0 then
-				vis.container.Visible = false
+				if vis.container.Visible then vis.container.Visible = false end
 				continue
 			end
 
@@ -285,64 +328,56 @@ function Visuals.Init(parentGui: ScreenGui)
 			local h = math.max(math.abs(bot2D.Y - top2D.Y), 10)
 			local w = h * 0.58
 			local leftX = top2D.X - w * 0.5
-			local topY = top2D.Y
-
-			local showBox = (generalOn and Config.ESP_Box) or (showByMM2 and Config.MM2_RoleBox)
-			vis.box.Visible = showBox
-			if showBox then
-				vis.box.Position = UDim2.fromOffset(leftX, topY)
-				vis.box.Size = UDim2.fromOffset(w, h)
-				vis.boxStroke.Color = drawColor
-			end
-
-			vis.hpBg.Visible = generalOn and Config.ESP_Health
-			if vis.hpBg.Visible then
-				local hpFrac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
-				vis.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
-				vis.hpBg.Size = UDim2.fromOffset(3, h)
-				vis.hpFill.Size = UDim2.new(1, 0, hpFrac, 0)
-				vis.hpFill.BackgroundColor3 = Color3.fromHSV(hpFrac * 0.33, 0.85, 0.95)
-			end
-
-			local showNames = (generalOn and Config.ESP_Names) or (showByMM2 and Config.MM2_RoleNames)
-			vis.nameTag.Visible = showNames
-			if showNames then
-				vis.nameTag.Position = UDim2.fromOffset(top2D.X, topY - 3)
-				if showByMM2 and roleInfo then
-					vis.nameTag.TextColor3 = roleInfo.color
-					vis.nameTag.Text = string.format("[%s] %s [%dm]", roleInfo.role, target.DisplayName, math.floor(dist))
-				else
-					vis.nameTag.TextColor3 = Color3.new(1, 1, 1)
-					vis.nameTag.Text = string.format("%s [%dm]", target.DisplayName, math.floor(dist))
-				end
-			end
-
-			-- Линии (Tracers) до Murderer и Sheriff/Hero
-			if showByMM2 and roleInfo and Config.MM2_Tracers and roleInfo.role ~= "INNOCENT" then
-				drawLine2D(vis.tracer, screenBottom, Vector2.new(bot2D.X, bot2D.Y), roleInfo.color, 1.3)
-				else
-				vis.tracer.Visible = false
-				end
-				if generalOn and Config.ESP_Skeleton then
-				local links = (hum.RigType == Enum.HumanoidRigType.R15) and R15_LINKS or R6_LINKS
-				for i, bone in ipairs(vis.bones) do
-				local pair = links[i]
-				if pair then
-				local pA = char:FindFirstChild(pair[1]) :: BasePart?
-				local pB = char:FindFirstChild(pair[2]) :: BasePart?
-				if pA and pB then
-				drawBone(bone, pA.Position, pB.Position, drawColor)
-				else
-				bone.Visible = false
-				end
-				else
-				bone.Visible = false
-				end
-				end
-				else
-				for _, bone in ipairs(vis.bones) do bone.Visible = false end
-				end
-				end
-				end)
-				end
-				return Visuals
+local topY = top2D.Y
+local showBox = (generalOn and Config.ESP_Box) or (showByMM2 and Config.MM2_RoleBox)
+vis.box.Visible = showBox
+if showBox then
+vis.box.Position = UDim2.fromOffset(leftX, topY)
+vis.box.Size = UDim2.fromOffset(w, h)
+vis.boxStroke.Color = drawColor
+end
+vis.hpBg.Visible = generalOn and Config.ESP_Health
+if vis.hpBg.Visible then
+local hpFrac = math.clamp(cCache.hum.Health / math.max(cCache.hum.MaxHealth, 1), 0, 1)
+vis.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
+vis.hpBg.Size = UDim2.fromOffset(3, h)
+vis.hpFill.Size = UDim2.new(1, 0, hpFrac, 0)
+vis.hpFill.BackgroundColor3 = Color3.fromHSV(hpFrac * 0.33, 0.85, 0.95)
+end
+local showNames = (generalOn and Config.ESP_Names) or (showByMM2 and Config.MM2_RoleNames)
+vis.nameTag.Visible = showNames
+if showNames then
+vis.nameTag.Position = UDim2.fromOffset(top2D.X, topY - 3)
+if showByMM2 and roleInfo then
+vis.nameTag.TextColor3 = roleInfo.color
+vis.nameTag.Text = string.format("[%s] %s [%dm]", roleInfo.role, target.DisplayName, math.floor(dist))
+else
+vis.nameTag.TextColor3 = Color3.new(1, 1, 1)
+vis.nameTag.Text = string.format("%s [%dm]", target.DisplayName, math.floor(dist))
+end
+end
+if showByMM2 and roleInfo and Config.MM2_Tracers and roleInfo.role ~= "INNOCENT" then
+drawLine2D(vis.tracer, screenBottom, Vector2.new(bot2D.X, bot2D.Y), roleInfo.color, 1.3)
+elseif vis.tracer.Visible then
+vis.tracer.Visible = false
+end
+if generalOn and Config.ESP_Skeleton then
+local pairsList = cCache.jointPairs
+for i = 1, 14 do
+local bone = vis.bones[i]
+local pair = pairsList[i]
+if pair and pair[1].Parent and pair[2].Parent then
+drawBone(bone, pair[1].Position, pair[2].Position, drawColor)
+elseif bone.Visible then
+bone.Visible = false
+end
+end
+else
+for i = 1, 14 do
+if vis.bones[i].Visible then vis.bones[i].Visible = false end
+end
+end
+end
+end)
+end
+return Visuals
