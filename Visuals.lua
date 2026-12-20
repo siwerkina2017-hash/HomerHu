@@ -30,6 +30,7 @@ type ESPVisual = {
 	hpBg: Frame,
 	hpFill: Frame,
 	nameTag: TextLabel,
+	tracer: Frame,
 	bones: { Frame },
 	highlight: Highlight,
 }
@@ -37,6 +38,9 @@ type ESPVisual = {
 local visuals: { [Player]: ESPVisual } = {}
 local espLayer: Folder? = nil
 local renderConn: RBXScriptConnection? = nil
+
+local gunHighlight: Highlight? = nil
+local gunLabel: TextLabel? = nil
 
 local function getMyHrp(): BasePart?
 	local char = player.Character
@@ -86,7 +90,7 @@ local function getOrCreateVisual(p: Player): ESPVisual
 	hpFill.Parent = hpBg
 
 	local nameTag = Instance.new("TextLabel")
-	nameTag.Size = UDim2.new(0, 240, 0, 16)
+	nameTag.Size = UDim2.new(0, 260, 0, 16)
 	nameTag.AnchorPoint = Vector2.new(0.5, 1)
 	nameTag.BackgroundTransparency = 1
 	nameTag.TextColor3 = Color3.new(1, 1, 1)
@@ -94,6 +98,12 @@ local function getOrCreateVisual(p: Player): ESPVisual
 	nameTag.Font = Enum.Font.GothamBold
 	nameTag.TextSize = 11
 	nameTag.Parent = container
+
+	local tracer = Instance.new("Frame")
+	tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+	tracer.BorderSizePixel = 0
+	tracer.Visible = false
+	tracer.Parent = container
 
 	local bones: { Frame } = {}
 	for i = 1, 14 do
@@ -121,11 +131,26 @@ local function getOrCreateVisual(p: Player): ESPVisual
 		hpBg = hpBg,
 		hpFill = hpFill,
 		nameTag = nameTag,
+		tracer = tracer,
 		bones = bones,
 		highlight = hl,
 	}
 	visuals[p] = vis
 	return vis
+end
+
+local function drawLine2D(line: Frame, v1: Vector2, v2: Vector2, col: Color3, thickness: number)
+	local diff = v2 - v1
+	local len = diff.Magnitude
+	if len < 1 then
+		line.Visible = false
+		return
+	end
+	line.Position = UDim2.fromOffset((v1.X + v2.X) * 0.5, (v1.Y + v2.Y) * 0.5)
+	line.Size = UDim2.fromOffset(len, thickness)
+	line.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+	line.BackgroundColor3 = col
+	line.Visible = true
 end
 
 local function drawBone(line: Frame, a: Vector3, b: Vector3, col: Color3)
@@ -135,19 +160,7 @@ local function drawBone(line: Frame, a: Vector3, b: Vector3, col: Color3)
 		line.Visible = false
 		return
 	end
-	local v1 = Vector2.new(p1.X, p1.Y)
-	local v2 = Vector2.new(p2.X, p2.Y)
-	local diff = v2 - v1
-	local len = diff.Magnitude
-	if len < 1 then
-		line.Visible = false
-		return
-	end
-	line.Position = UDim2.fromOffset((v1.X + v2.X) * 0.5, (v1.Y + v2.Y) * 0.5)
-	line.Size = UDim2.fromOffset(len, 1.5)
-	line.Rotation = math.deg(math.atan2(diff.Y, diff.X))
-	line.BackgroundColor3 = col
-	line.Visible = true
+	drawLine2D(line, Vector2.new(p1.X, p1.Y), Vector2.new(p2.X, p2.Y), col, 1.5)
 end
 
 function Visuals.Init(parentGui: ScreenGui)
@@ -157,11 +170,56 @@ function Visuals.Init(parentGui: ScreenGui)
 	layer.Parent = parentGui
 	espLayer = layer
 
+	local gHl = Instance.new("Highlight")
+	gHl.Name = "MM2_GunDrop_HL"
+	gHl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	gHl.FillColor = Color3.fromRGB(255, 210, 50)
+	gHl.OutlineColor = Color3.new(1, 1, 1)
+	gHl.FillTransparency = 0.25
+	gHl.OutlineTransparency = 0
+	gHl.Enabled = false
+	gHl.Parent = layer
+	gunHighlight = gHl
+
+	local gLbl = Instance.new("TextLabel")
+	gLbl.Size = UDim2.new(0, 180, 0, 18)
+	gLbl.AnchorPoint = Vector2.new(0.5, 0.5)
+	gLbl.BackgroundTransparency = 1
+	gLbl.TextColor3 = Color3.fromRGB(255, 215, 60)
+	gLbl.TextStrokeTransparency = 0.25
+	gLbl.Font = Enum.Font.GothamBlack
+	gLbl.TextSize = 12
+	gLbl.Visible = false
+	gLbl.Parent = layer
+	gunLabel = gLbl
+
 	Players.PlayerRemoving:Connect(destroyVisual)
 
 	renderConn = RunService.RenderStepped:Connect(function()
 		local generalOn = Config.ESP_Enabled
 		local mm2On = Config.MM2_ESP_Enabled
+		local myHrp = getMyHrp()
+
+		-- 1. Подсветка упавшего пистолета (GunDrop)
+		if gunHighlight and gunLabel then
+			local drop = (mm2On and Config.MM2_GunDrop_ESP) and MM2.FindGunDrop() or nil
+			if drop then
+				gunHighlight.Adornee = drop
+				gunHighlight.Enabled = true
+				local pos2D, onScr = camera:WorldToViewportPoint(drop.Position + Vector3.new(0, 1.2, 0))
+				if onScr and pos2D.Z > 0 then
+					local d = myHrp and math.floor((drop.Position - myHrp.Position).Magnitude) or 0
+					gunLabel.Position = UDim2.fromOffset(pos2D.X, pos2D.Y)
+					gunLabel.Text = string.format("[GUN DROP] %dm", d)
+					gunLabel.Visible = true
+				else
+					gunLabel.Visible = false
+				end
+			else
+				gunHighlight.Enabled = false
+				gunLabel.Visible = false
+			end
+		end
 
 		if not generalOn and not mm2On then
 			for _, v in visuals do
@@ -171,8 +229,9 @@ function Visuals.Init(parentGui: ScreenGui)
 			return
 		end
 
-		local myHrp = getMyHrp()
 		local baseAccent = Config.GetAccentColor()
+		local vpSize = camera.ViewportSize
+		local screenBottom = Vector2.new(vpSize.X * 0.5, vpSize.Y)
 
 		for _, target in Players:GetPlayers() do
 			if target == player then continue end
@@ -198,11 +257,11 @@ function Visuals.Init(parentGui: ScreenGui)
 			local roleInfo = mm2On and MM2.GetRole(target) or nil
 			local showByMM2 = roleInfo ~= nil and MM2.ShouldRender(roleInfo)
 
-			-- Подсветка сквозь стены (Highlight) для ролей MM2
 			if showByMM2 and roleInfo and Config.MM2_Highlight then
 				vis.highlight.Adornee = char
 				vis.highlight.FillColor = roleInfo.color
 				vis.highlight.OutlineColor = roleInfo.color
+				vis.highlight.FillTransparency = math.clamp(Config.MM2_ChamsAlpha / 100, 0, 1)
 				vis.highlight.Enabled = true
 			else
 				vis.highlight.Enabled = false
@@ -228,15 +287,16 @@ function Visuals.Init(parentGui: ScreenGui)
 			local leftX = top2D.X - w * 0.5
 			local topY = top2D.Y
 
-			vis.box.Visible = Config.ESP_Box
-			if Config.ESP_Box then
+			local showBox = (generalOn and Config.ESP_Box) or (showByMM2 and Config.MM2_RoleBox)
+			vis.box.Visible = showBox
+			if showBox then
 				vis.box.Position = UDim2.fromOffset(leftX, topY)
 				vis.box.Size = UDim2.fromOffset(w, h)
 				vis.boxStroke.Color = drawColor
 			end
 
-			vis.hpBg.Visible = Config.ESP_Health
-			if Config.ESP_Health then
+			vis.hpBg.Visible = generalOn and Config.ESP_Health
+			if vis.hpBg.Visible then
 				local hpFrac = math.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1)
 				vis.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
 				vis.hpBg.Size = UDim2.fromOffset(3, h)
@@ -244,7 +304,7 @@ function Visuals.Init(parentGui: ScreenGui)
 				vis.hpFill.BackgroundColor3 = Color3.fromHSV(hpFrac * 0.33, 0.85, 0.95)
 			end
 
-			local showNames = Config.ESP_Names or showByMM2
+			local showNames = (generalOn and Config.ESP_Names) or (showByMM2 and Config.MM2_RoleNames)
 			vis.nameTag.Visible = showNames
 			if showNames then
 				vis.nameTag.Position = UDim2.fromOffset(top2D.X, topY - 3)
@@ -257,27 +317,32 @@ function Visuals.Init(parentGui: ScreenGui)
 				end
 			end
 
-			if Config.ESP_Skeleton then
+			-- Линии (Tracers) до Murderer и Sheriff/Hero
+			if showByMM2 and roleInfo and Config.MM2_Tracers and roleInfo.role ~= "INNOCENT" then
+				drawLine2D(vis.tracer, screenBottom, Vector2.new(bot2D.X, bot2D.Y), roleInfo.color, 1.3)
+				else
+				vis.tracer.Visible = false
+				end
+				if generalOn and Config.ESP_Skeleton then
 				local links = (hum.RigType == Enum.HumanoidRigType.R15) and R15_LINKS or R6_LINKS
 				for i, bone in ipairs(vis.bones) do
-					local pair = links[i]
-					if pair then
-						local pA = char:FindFirstChild(pair[1]) :: BasePart?
-						local pB = char:FindFirstChild(pair[2]) :: BasePart?
-						if pA and pB then
-							drawBone(bone, pA.Position, pB.Position, drawColor)
-						else
-							bone.Visible = false
-						end
-					else
-						bone.Visible = false
-					end
+				local pair = links[i]
+				if pair then
+				local pA = char:FindFirstChild(pair[1]) :: BasePart?
+				local pB = char:FindFirstChild(pair[2]) :: BasePart?
+				if pA and pB then
+				drawBone(bone, pA.Position, pB.Position, drawColor)
+				else
+				bone.Visible = false
 				end
-			else
+				else
+				bone.Visible = false
+				end
+				end
+				else
 				for _, bone in ipairs(vis.bones) do bone.Visible = false end
-			end
-		end
-	end)
-end
-
-return Visuals
+				end
+				end
+				end)
+				end
+				return Visuals
