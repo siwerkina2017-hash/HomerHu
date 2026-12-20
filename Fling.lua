@@ -1,16 +1,26 @@
 --!strict
-local Players    = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Players          = game:GetService("Players")
+local RunService       = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
+local camera = workspace.CurrentCamera
 local Config = require(script.Parent:WaitForChild("Config"))
 
 local Fling = {}
 
 local activeConn: RBXScriptConnection? = nil
 local noclipConn: RBXScriptConnection? = nil
+local camRenderConn: RBXScriptConnection? = nil
+local camInputConn: RBXScriptConnection? = nil
+
 local uiSync: ((boolean) -> ())? = nil
 local targetSync: ((string) -> ())? = nil
+
+local camYaw = 0.0
+local camPitch = -0.35
+local camDist = 14.0
+local camFocus = Vector3.zero
 
 local function getRoot(): (BasePart?, Humanoid?)
 	local char = player.Character
@@ -18,6 +28,65 @@ local function getRoot(): (BasePart?, Humanoid?)
 	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	return hrp, hum
+end
+
+local function releaseCamera()
+	if camRenderConn then
+		camRenderConn:Disconnect()
+		camRenderConn = nil
+	end
+	if camInputConn then
+		camInputConn:Disconnect()
+		camInputConn = nil
+	end
+	local _, hum = getRoot()
+	camera.CameraType = Enum.CameraType.Custom
+	if hum then
+		camera.CameraSubject = hum
+	end
+end
+
+local function bindCamera(startPos: Vector3)
+	releaseCamera()
+	camFocus = startPos + Vector3.new(0, 2, 0)
+
+	local look = camera.CFrame.LookVector
+	camYaw = math.atan2(-look.X, -look.Z)
+	camPitch = math.clamp(math.asin(math.clamp(look.Y, -0.95, 0.95)), -1.35, 1.35)
+	camDist = math.clamp((camera.CFrame.Position - camFocus).Magnitude, 6, 36)
+
+	camInputConn = UserInputService.InputChanged:Connect(function(inp)
+		if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+			camYaw -= inp.Delta.X * 0.0055
+			camPitch = math.clamp(camPitch - inp.Delta.Y * 0.0055, -1.35, 1.35)
+		elseif inp.UserInputType == Enum.UserInputType.MouseWheel then
+			camDist = math.clamp(camDist - inp.Position.Z * 2.0, 5, 45)
+		end
+	end)
+
+	camRenderConn = RunService.RenderStepped:Connect(function(dt)
+		if not Config.Fling_AntiShake then
+			if camera.CameraType == Enum.CameraType.Scriptable then
+				releaseCamera()
+			end
+			return
+		end
+
+		local hrp = getRoot()
+		if not hrp then return end
+
+		camera.CameraType = Enum.CameraType.Scriptable
+		local targetFocus = hrp.Position + Vector3.new(0, 2, 0)
+		if (targetFocus - camFocus).Magnitude > 30 then
+			camFocus = targetFocus
+		else
+			camFocus = camFocus:Lerp(targetFocus, math.clamp(dt * 26, 0, 1))
+		end
+
+		local rot = CFrame.fromEulerAnglesYXZ(camPitch, camYaw, 0)
+		local camPos = camFocus - (rot.LookVector * camDist)
+		camera.CFrame = CFrame.lookAt(camPos, camFocus)
+	end)
 end
 
 function Fling.BindUI(cb: (boolean) -> ())
@@ -62,6 +131,8 @@ function Fling.Cleanup()
 		noclipConn:Disconnect()
 		noclipConn = nil
 	end
+	releaseCamera()
+
 	local char = player.Character
 	if char then
 		for _, part in char:GetDescendants() do
@@ -96,7 +167,13 @@ function Fling.SetEnabled(state: boolean)
 
 	Fling.Cleanup()
 
+	local startHrp = getRoot()
+	if startHrp and Config.Fling_AntiShake then
+		bindCamera(startHrp.Position)
+	end
+
 	local movel = 0.1
+	local spinAngle = 0.0
 
 	noclipConn = RunService.Stepped:Connect(function()
 		if not Config.Fling_NoClip then return end
@@ -109,11 +186,15 @@ function Fling.SetEnabled(state: boolean)
 		end
 	end)
 
-	activeConn = RunService.Heartbeat:Connect(function()
+	activeConn = RunService.Heartbeat:Connect(function(dt)
 		local hrp, hum = getRoot()
 		if not hrp or not hum or hum.Health <= 0 then
 			Fling.SetEnabled(false)
 			return
+		end
+
+		if Config.Fling_AntiShake and not camRenderConn then
+			bindCamera(hrp.Position)
 		end
 
 		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
@@ -136,14 +217,20 @@ function Fling.SetEnabled(state: boolean)
 
 		local vel = hrp.AssemblyLinearVelocity
 		local power = Config.Fling_Power
+		spinAngle += dt * 40.0
 
-		-- 1. До шага физики: подаём экстремальный импульс + микро-сдвиг (обход сна физического тела)
-		hrp.AssemblyLinearVelocity = vel * power + Vector3.new(0, power, 0)
+		-- Горизонтальный вектор выброса за карту даже если персонаж стоит неподвижно
+		local outDir = vel.Magnitude > 1
+			and Vector3.new(vel.X, 0.45, vel.Z).Unit
+			or Vector3.new(math.cos(spinAngle), 0.45, math.sin(spinAngle)).Unit
+
+		-- 1. До шага физики: экстремальный импульс в сторону + вверх и раскрутка
+		hrp.AssemblyLinearVelocity = outDir * power
 		hrp.AssemblyAngularVelocity = Vector3.new(power, power, power)
 
 		RunService.RenderStepped:Wait()
 
-		-- 2. После шага физики (до рендера кадра): возвращаем нормальную скорость, чтобы самому не улететь
+		-- 2. После шага физики: возврат скорости, чтобы самому не улететь
 		if hrp and hrp.Parent then
 			hrp.AssemblyLinearVelocity = vel
 			hrp.AssemblyAngularVelocity = Vector3.zero
