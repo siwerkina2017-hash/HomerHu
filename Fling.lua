@@ -7,12 +7,11 @@ local Config = require(script.Parent:WaitForChild("Config"))
 
 local Fling = {}
 
-local preConn: RBXScriptConnection? = nil
-local postConn: RBXScriptConnection? = nil
-local noclipConn: RBXScriptConnection? = nil
+local hbConn: RBXScriptConnection? = nil
+local rsConn: RBXScriptConnection? = nil
+local stepConn: RBXScriptConnection? = nil
 local savedCollide: { [BasePart]: boolean } = {}
-local anchorCF: CFrame? = nil
-local anchorVel: Vector3 = Vector3.zero
+local safeCF: CFrame? = nil
 local syncCallback: ((boolean) -> ())? = nil
 
 local function getParts(): (BasePart?, Humanoid?)
@@ -33,10 +32,10 @@ local function restoreCollisions()
 end
 
 function Fling.Cleanup()
-	if preConn then preConn:Disconnect(); preConn = nil end
-	if postConn then postConn:Disconnect(); postConn = nil end
-	if noclipConn then noclipConn:Disconnect(); noclipConn = nil end
-	anchorCF = nil
+	if hbConn then hbConn:Disconnect(); hbConn = nil end
+	if rsConn then rsConn:Disconnect(); rsConn = nil end
+	if stepConn then stepConn:Disconnect(); stepConn = nil end
+	safeCF = nil
 	restoreCollisions()
 end
 
@@ -57,9 +56,10 @@ function Fling.SetEnabled(state: boolean)
 		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
 		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
 		hum.AutoRotate = false
+		safeCF = hrp.CFrame
 
-		-- Полный NoClip всех частей, чтобы не застревать в полу/стенах и не получать отдачу
-		noclipConn = RunService.Stepped:Connect(function()
+		-- Отключение коллизий тела (кроме HumanoidRootPart, который передаёт импульс касания)
+		stepConn = RunService.Stepped:Connect(function()
 			local c = player.Character
 			if not c then return end
 			for _, inst in c:GetDescendants() do
@@ -68,45 +68,57 @@ function Fling.SetEnabled(state: boolean)
 						savedCollide[inst] = inst.CanCollide
 					end
 					if Config.Fling_NoClip then
-						inst.CanCollide = false
+						if inst.Name == "HumanoidRootPart" then
+							inst.CanCollide = true
+						else
+							inst.CanCollide = false
+						end
 					end
 				end
 			end
 		end)
 
-		-- До шага физики: фиксируем безопасную позицию и подаём вращательный импульс без выброса вверх
-		preConn = RunService.Heartbeat:Connect(function()
+		-- Подача вращательного импульса с мгновенным возвратом координат
+		hbConn = RunService.Heartbeat:Connect(function()
 			local root, humanoid = getParts()
 			if not root or not humanoid or humanoid.Health <= 0 then
 				Fling.SetEnabled(false)
 				return
 			end
 
-			anchorCF = root.CFrame
-			anchorVel = root.AssemblyLinearVelocity
+			-- Если включён полёт, берём текущую позицию полёта как опорную; иначе — последнюю безопасную
+			local currentPos = root.Position
+			if safeCF then
+				local drift = (currentPos - safeCF.Position).Magnitude
+				-- Защита от выброса: если физика откинула дальше 25 стадов за кадр — возвращаем на место
+				if drift > 25 then
+					root.CFrame = safeCF
+					currentPos = safeCF.Position
+				end
+			end
+			safeCF = CFrame.new(currentPos) * root.CFrame.Rotation
 
-			-- Ограничиваем вертикальную скорость, чтобы движок не засчитал смертельное падение
-			local safeVel = Vector3.new(
-				math.clamp(anchorVel.X, -250, 250),
-				math.clamp(anchorVel.Y, -60, 60),
-				math.clamp(anchorVel.Z, -250, 250)
-			)
+			-- Гасим линейный разгон (иначе при касании унесёт в небо)
+			local curVel = root.AssemblyLinearVelocity
+			if curVel.Magnitude > 120 then
+				root.AssemblyLinearVelocity = Vector3.zero
+			else
+				root.AssemblyLinearVelocity = Vector3.new(curVel.X, math.clamp(curVel.Y, -35, 35), curVel.Z)
+			end
 
+			-- Подаём вращение только по оси Y + небольшой наклон (меньше паразитного подброса вверх)
 			local p = Config.Fling_Power
-			root.AssemblyLinearVelocity = safeVel + Vector3.new(0, 0.1, 0)
-			root.AssemblyAngularVelocity = Vector3.new(p, p, p)
+			root.AssemblyAngularVelocity = Vector3.new(p * 0.25, p, p * 0.25)
 		end)
 
-		-- После шага физики: возвращаем координаты и гасим паразитный разгон от коллизий
-		postConn = RunService.RenderStepped:Connect(function()
+		-- Визуальная стабилизация и страховка позиции перед рендером кадра
+		rsConn = RunService.RenderStepped:Connect(function()
 			local root = getParts()
-			if not root or not anchorCF then return end
-			root.CFrame = CFrame.new(anchorCF.Position) * root.CFrame.Rotation
-			root.AssemblyLinearVelocity = Vector3.new(
-				math.clamp(anchorVel.X, -250, 250),
-				math.clamp(anchorVel.Y, -60, 60),
-				math.clamp(anchorVel.Z, -250, 250)
-			)
+			if not root or not safeCF then return end
+			if root.AssemblyLinearVelocity.Magnitude > 120 then
+				root.AssemblyLinearVelocity = Vector3.zero
+				root.CFrame = safeCF
+			end
 		end)
 	else
 		Fling.Cleanup()
@@ -120,6 +132,9 @@ function Fling.SetEnabled(state: boolean)
 		if hrp then
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
+			if safeCF then
+				hrp.CFrame = CFrame.new(hrp.Position)
+			end
 		end
 	end
 end
