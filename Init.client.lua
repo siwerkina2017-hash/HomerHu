@@ -9,6 +9,7 @@ local Config  = require(folder:WaitForChild("Config"))
 local UI      = require(folder:WaitForChild("UI"))
 local Flight  = require(folder:WaitForChild("Flight"))
 local Visuals = require(folder:WaitForChild("Visuals"))
+local Grab    = require(folder:WaitForChild("Grab"))
 
 local app = UI.Build()
 Visuals.Init(app.gui)
@@ -17,7 +18,7 @@ app.AddSection(58, "FEATURES")
 local pageMovement = app.AddTab("Movement", "Movement", 78)
 local pageVisuals  = app.AddTab("Visuals",  "Visuals",  114)
 
--- Movement
+-- Movement: Flight (Колонка 1)
 local boxFly = app.AddGroupBox(pageMovement, "Flight Controller", 1, 0, 124)
 Flight.BindUI(app.AddToggle(
 	boxFly, 38, "Enable Flight", false,
@@ -28,6 +29,37 @@ Flight.BindUI(app.AddToggle(
 ))
 app.AddSlider(boxFly, 74, "Flight Speed", Config.MinSpeed, Config.MaxSpeed, Config.Speed, function(v)
 	Config.Speed = v
+end)
+
+-- Movement: Player Grab (Колонка 2)
+local boxGrab = app.AddGroupBox(pageMovement, "Player Grab", 2, 0, 196)
+Grab.BindUI(app.AddToggle(
+	boxGrab, 38, "Grab Nearest", false,
+	function(v) Grab.SetEnabled(v) end,
+	function() return Config.Grab_Bind end,
+	function(k) Config.Grab_Bind = k end,
+	"Grab"
+))
+app.AddSlider(boxGrab, 74, "Hold Distance", Config.Grab_MinDist, Config.Grab_MaxDist, Config.Grab_Dist, function(v)
+	Config.Grab_Dist = v
+end)
+app.AddSlider(boxGrab, 118, "Throw Power", 0, 250, Config.Grab_Throw, function(v)
+	Config.Grab_Throw = v
+end)
+
+local grabStatus = Instance.new("TextLabel")
+grabStatus.Size = UDim2.new(1, -20, 0, 20)
+grabStatus.Position = UDim2.new(0, 10, 0, 166)
+grabStatus.BackgroundTransparency = 1
+grabStatus.Text = "Target: None"
+grabStatus.TextColor3 = Color3.fromRGB(122, 136, 160)
+grabStatus.Font = Enum.Font.GothamBold
+grabStatus.TextSize = 11
+grabStatus.TextXAlignment = Enum.TextXAlignment.Left
+grabStatus.Parent = boxGrab
+
+Grab.BindStatus(function(text: string)
+	grabStatus.Text = text
 end)
 
 -- Visuals
@@ -88,6 +120,7 @@ end
 -- Сброс при респавне
 player.CharacterAdded:Connect(function()
 	Flight.SetEnabled(false)
+	Grab.SetEnabled(false)
 end)
 
 -- Горячие клавиши и перехват биндов
@@ -109,6 +142,8 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 		app.ToggleMenu()
 	elseif Config.Fly_Bind and inp.KeyCode == Config.Fly_Bind then
 		Flight.SetEnabled(not Config.Fly_Enabled)
+	elseif Config.Grab_Bind and inp.KeyCode == Config.Grab_Bind then
+		Grab.SetEnabled(not Config.Grab_Enabled)
 	elseif Config.ESP_Bind and inp.KeyCode == Config.ESP_Bind then
 		Config.ESP_Enabled = not Config.ESP_Enabled
 		syncEspUI(Config.ESP_Enabled)
