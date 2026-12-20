@@ -1,7 +1,6 @@
 --!strict
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
+local Players    = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
@@ -12,7 +11,6 @@ local Fling = {}
 local stepConn: RBXScriptConnection? = nil
 local hbConn: RBXScriptConnection? = nil
 local rsConn: RBXScriptConnection? = nil
-local camInputConn: RBXScriptConnection? = nil
 
 local flingAtt: Attachment? = nil
 local angVel: AngularVelocity? = nil
@@ -20,14 +18,10 @@ local angVel: AngularVelocity? = nil
 local savedCollide: { [BasePart]: boolean } = {}
 local savedPhys: { [BasePart]: PhysicalProperties? } = {}
 local safePos: Vector3? = nil
+local smoothCamPos: Vector3 = Vector3.zero
 local phase = 0.0
 local syncCallback: ((boolean) -> ())? = nil
 local targetLabelCallback: ((string) -> ())? = nil
-
-local camYaw = 0.0
-local camPitch = -0.35
-local camDist = 14.0
-local camFocusPos = Vector3.zero
 
 local function getParts(targetPlayer: Player?): (BasePart?, Humanoid?)
 	local p = targetPlayer or player
@@ -54,16 +48,29 @@ local function restoreParts()
 	table.clear(savedPhys)
 end
 
-local function restoreCamera()
-	if camInputConn then
-		camInputConn:Disconnect()
-		camInputConn = nil
-	end
+local function resetCameraOffset()
 	local _, hum = getParts(player)
-	camera.CameraType = Enum.CameraType.Custom
 	if hum then
-		camera.CameraSubject = hum
+		hum.CameraOffset = Vector3.zero
 	end
+	if camera.CameraType == Enum.CameraType.Scriptable then
+		camera.CameraType = Enum.CameraType.Custom
+		if hum then
+			camera.CameraSubject = hum
+		end
+	end
+end
+
+local function getStableRotation(root: BasePart): CFrame
+	if Config.Fly_Enabled then
+		return camera.CFrame.Rotation
+	end
+	local look = camera.CFrame.LookVector
+	local flat = Vector3.new(look.X, 0, look.Z)
+	if flat.Magnitude > 0.01 then
+		return CFrame.lookAt(Vector3.zero, flat)
+	end
+	return root.CFrame.Rotation
 end
 
 local function findNearestTarget(origin: Vector3, maxRadius: number): BasePart?
@@ -124,7 +131,7 @@ function Fling.Cleanup()
 	if flingAtt then flingAtt:Destroy(); flingAtt = nil end
 	safePos = nil
 	restoreParts()
-	restoreCamera()
+	resetCameraOffset()
 end
 
 function Fling.SetEnabled(state: boolean)
@@ -144,10 +151,13 @@ function Fling.SetEnabled(state: boolean)
 		hum.PlatformStand = true
 
 		safePos = hrp.Position
-		camFocusPos = hrp.Position + Vector3.new(0, 2, 0)
+		smoothCamPos = hrp.Position
 		phase = 0.0
 
-		-- Сверхплотный ротор: бесконечный крутящий момент без отдачи на самого игрока
+		-- Камера остаётся в штатном режиме Custom (работает ShiftLock, ПКМ, зум и от 1-го лица)
+		camera.CameraType = Enum.CameraType.Custom
+		camera.CameraSubject = hum
+
 		savedPhys[hrp] = hrp.CustomPhysicalProperties
 		hrp.CustomPhysicalProperties = PhysicalProperties.new(100, 0.0, 1.0, 100, 100)
 
@@ -163,22 +173,7 @@ function Fling.SetEnabled(state: boolean)
 		av.Parent = hrp
 		angVel = av
 
-		local look = camera.CFrame.LookVector
-		camYaw = math.atan2(-look.X, -look.Z)
-		camPitch = math.clamp(math.asin(math.clamp(look.Y, -0.95, 0.95)), -1.35, 1.35)
-		camDist = math.clamp((camera.CFrame.Position - camFocusPos).Magnitude, 6, 32)
-
-		camInputConn = UserInputService.InputChanged:Connect(function(inp)
-			if not Config.Fling_AntiShake then return end
-			if inp.UserInputType == Enum.UserInputType.MouseMovement and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-				camYaw -= inp.Delta.X * 0.0055
-				camPitch = math.clamp(camPitch - inp.Delta.Y * 0.0055, -1.35, 1.35)
-			elseif inp.UserInputType == Enum.UserInputType.MouseWheel then
-				camDist = math.clamp(camDist - inp.Position.Z * 2.0, 5, 45)
-			end
-		end)
-
-		-- 1. PRE-PHYSICS (Stepped): коллизии, смещение на цель и импульс удара до шага физики
+		-- 1. PRE-PHYSICS (Stepped): коллизии, смещение на удар и вращательный импульс до шага физики
 		stepConn = RunService.Stepped:Connect(function(_, dt)
 			local c = player.Character
 			local root, humanoid = getParts(player)
@@ -203,16 +198,17 @@ function Fling.SetEnabled(state: boolean)
 			phase += dt * 55.0
 			local p = Config.Fling_Power
 			if angVel then
+				angVel.Enabled = true
 				angVel.AngularVelocity = Vector3.new(p * 0.35, p, p * 0.35)
 			end
 
-			-- Управление движением, когда Lock выключен (чтобы персонаж не стоял столбом в PlatformStand)
-			if not Config.Fling_Lock and not Config.Fly_Enabled and safePos then
+			if Config.Fly_Enabled then
+				safePos = root.Position
+			elseif not Config.Fling_Lock and safePos then
 				local moveDir = humanoid.MoveDirection
 				if moveDir.Magnitude > 0.01 then
 					safePos += moveDir.Unit * (humanoid.WalkSpeed * dt)
 				end
-				-- Прижимаем высоту к полу трассировкой луча, чтобы не висеть и не проваливаться
 				local rayParams = RaycastParams.new()
 				rayParams.FilterDescendantsInstances = { c }
 				rayParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -220,11 +216,8 @@ function Fling.SetEnabled(state: boolean)
 				if hit then
 					safePos = Vector3.new(safePos.X, hit.Position.Y + 3.0, safePos.Z)
 				end
-			elseif Config.Fly_Enabled then
-				safePos = root.Position
 			end
 
-			-- Выбор цели: принудительный Lock или авто-захват ближайшего игрока в радиусе 14 стадов
 			local strikeCenter = safePos
 			if Config.Fling_Lock then
 				if not Config.Fling_Target or not Config.Fling_Target.Parent then
@@ -249,7 +242,6 @@ function Fling.SetEnabled(state: boolean)
 
 			if not strikeCenter or not safePos then return end
 
-			-- Спиральный ударный проход сквозь центр цели с сохранением вертикальной оси (без завала на пол)
 			local sweep = Vector3.new(math.cos(phase) * 1.4, math.sin(phase * 1.5) * 0.5, math.sin(phase) * 1.4)
 			root.CFrame = CFrame.new(strikeCenter + sweep) * CFrame.Angles(0, phase * 2.5, 0)
 
@@ -258,34 +250,36 @@ function Fling.SetEnabled(state: boolean)
 			root.AssemblyAngularVelocity = Vector3.new(p * 0.35, p, p * 0.35)
 		end)
 
-		-- 2. POST-PHYSICS (Heartbeat): мгновенный возврат на опорную точку и обнуление отдачи
+		-- 2. POST-PHYSICS (Heartbeat): возвращаем персонажа в ровную стойку (в полёте — по камере) и гасим отдачу
 		hbConn = RunService.Heartbeat:Connect(function()
 			local root = getParts(player)
 			if not root or not safePos then return end
 
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = CFrame.new(safePos) * root.CFrame.Rotation
+			if not Config.Fly_Enabled then
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = CFrame.new(safePos) * getStableRotation(root)
 		end)
 
-		-- 3. RENDER (RenderStepped): стабилизация позы и сглаженная камера
+		-- 3. RENDER (RenderStepped): стабилизируем визуальную позу и компенсируем микро-рывки камеры через CameraOffset
 		rsConn = RunService.RenderStepped:Connect(function(dt)
-			local root = getParts(player)
-			if not root or not safePos then return end
+			local root, humanoid = getParts(player)
+			if not root or not humanoid or not safePos then return end
 
-			root.AssemblyLinearVelocity = Vector3.zero
-			root.CFrame = CFrame.new(safePos) * root.CFrame.Rotation
+			if not Config.Fly_Enabled then
+				root.AssemblyLinearVelocity = Vector3.zero
+			end
+			root.AssemblyAngularVelocity = Vector3.zero
+			root.CFrame = CFrame.new(safePos) * getStableRotation(root)
 
 			if Config.Fling_AntiShake then
-				camera.CameraType = Enum.CameraType.Scriptable
-				local desiredFocus = safePos + Vector3.new(0, 2, 0)
-				camFocusPos = camFocusPos:Lerp(desiredFocus, math.clamp(dt * 28, 0, 1))
-				local rot = CFrame.fromEulerAnglesYXZ(camPitch, camYaw, 0)
-				local camPos = camFocusPos - (rot.LookVector * camDist)
-				camera.CFrame = CFrame.lookAt(camPos, camFocusPos)
+				smoothCamPos = smoothCamPos:Lerp(safePos, math.clamp(dt * 24, 0, 1))
+				local worldDelta = smoothCamPos - root.Position
+				-- Переводим дельту в локальные координаты персонажа, чтобы штатная камера не дёргалась
+				humanoid.CameraOffset = root.CFrame:VectorToObjectSpace(worldDelta)
 			else
-				if camera.CameraType == Enum.CameraType.Scriptable then
-					restoreCamera()
-				end
+				humanoid.CameraOffset = Vector3.zero
 			end
 		end)
 	else
@@ -307,15 +301,17 @@ function Fling.SetEnabled(state: boolean)
 			local pos = exitPos or hrp.Position
 			local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
 			hrp.CFrame = flatLook.Magnitude > 0.01 and CFrame.lookAt(pos, pos + flatLook) or CFrame.new(pos)
-			end
-			end
-			end
-			Players.PlayerRemoving:Connect(function(p)
-			if Config.Fling_Target == p then
-			Config.Fling_Target = nil
-			if targetLabelCallback then
+		end
+	end
+end
+
+Players.PlayerRemoving:Connect(function(p)
+	if Config.Fling_Target == p then
+		Config.Fling_Target = nil
+		if targetLabelCallback then
 			targetLabelCallback("None")
-			end
-			end
-			end)
-			return Fling
+		end
+	end
+end)
+
+return Fling
