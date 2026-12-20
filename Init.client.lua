@@ -9,6 +9,7 @@ local Config  = require(folder:WaitForChild("Config"))
 local UI      = require(folder:WaitForChild("UI"))
 local Flight  = require(folder:WaitForChild("Flight"))
 local Visuals = require(folder:WaitForChild("Visuals"))
+require(folder:WaitForChild("MM2"))
 
 local app = UI.Build()
 Visuals.Init(app.gui)
@@ -16,6 +17,7 @@ Visuals.Init(app.gui)
 app.AddSection(58, "FEATURES")
 local pageMovement = app.AddTab("Movement", "Movement", 78)
 local pageVisuals  = app.AddTab("Visuals",  "Visuals",  114)
+local pageMM2      = app.AddTab("MM2",      "MM2",      150)
 
 -- Movement
 local boxFly = app.AddGroupBox(pageMovement, "Flight Controller", 1, 0, 124)
@@ -85,6 +87,42 @@ for i, preset in ipairs(Config.COLOR_PRESETS) do
 	end)
 end
 
+-- MM2
+local boxMM2 = app.AddGroupBox(pageMM2, "MM2 Role ESP", 1, 0, 136)
+local syncMM2UI = app.AddToggle(
+	boxMM2, 38, "Enable Role ESP", Config.MM2_ESP_Enabled,
+	function(v) Config.MM2_ESP_Enabled = v end,
+	function() return Config.MM2_ESP_Bind end,
+	function(k) Config.MM2_ESP_Bind = k end,
+	"MM2 ESP"
+)
+app.AddToggle(boxMM2, 70, "Chams Highlight", Config.MM2_Highlight, function(v)
+	Config.MM2_Highlight = v
+end, nil, nil, nil)
+app.AddToggle(boxMM2, 102, "Show Innocents", Config.MM2_ShowInnocent, function(v)
+	Config.MM2_ShowInnocent = v
+end, nil, nil, nil)
+
+local boxLegend = app.AddGroupBox(pageMM2, "Role Legend", 2, 0, 136)
+local legendItems = {
+	{ text = "Murderer — Red (Knife)",     col = Color3.fromRGB(255, 55, 70),  y = 40 },
+	{ text = "Sheriff — Blue (Gun)",       col = Color3.fromRGB(45, 145, 255), y = 64 },
+	{ text = "Hero — Gold (Picked Gun)",   col = Color3.fromRGB(255, 200, 45), y = 88 },
+	{ text = "Innocent — Green",           col = Color3.fromRGB(65, 225, 115), y = 112 },
+}
+for _, item in ipairs(legendItems) do
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -20, 0, 18)
+	lbl.Position = UDim2.new(0, 12, 0, item.y)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = item.text
+	lbl.TextColor3 = item.col
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = boxLegend
+end
+
 -- Сброс при респавне
 player.CharacterAdded:Connect(function()
 	Flight.SetEnabled(false)
@@ -112,5 +150,8 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 	elseif Config.ESP_Bind and inp.KeyCode == Config.ESP_Bind then
 		Config.ESP_Enabled = not Config.ESP_Enabled
 		syncEspUI(Config.ESP_Enabled)
+	elseif Config.MM2_ESP_Bind and inp.KeyCode == Config.MM2_ESP_Bind then
+		Config.MM2_ESP_Enabled = not Config.MM2_ESP_Enabled
+		syncMM2UI(Config.MM2_ESP_Enabled)
 	end
 end)
