@@ -83,10 +83,8 @@ function Flight.SetEnabled(state: boolean)
 			end
 			linearVel.VectorVelocity = getDirection() * Config.Speed
 			if alignOri then
-				alignOri.Enabled = not Config.Fling_Enabled
-				if not Config.Fling_Enabled then
-					alignOri.CFrame = camera.CFrame.Rotation
-				end
+				alignOri.Enabled = true
+				alignOri.CFrame = camera.CFrame.Rotation
 			end
 		end)
 	else
@@ -97,7 +95,7 @@ function Flight.SetEnabled(state: boolean)
 				hum.AutoRotate = true
 			end
 		end
-		if hrp and not Config.Fling_Enabled then
+		if hrp then
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 			local pos = hrp.Position
