@@ -81,6 +81,8 @@ function Flight.SetEnabled(state: boolean)
 				Flight.SetEnabled(false)
 				return
 			end
+			humanoid.AutoRotate = false
+			humanoid.PlatformStand = true
 			linearVel.VectorVelocity = getDirection() * Config.Speed
 			if alignOri then
 				alignOri.Enabled = true
@@ -89,18 +91,17 @@ function Flight.SetEnabled(state: boolean)
 		end)
 	else
 		Flight.Cleanup()
-		if hum then
-			hum.PlatformStand = false
-			if not Config.Fling_Enabled then
-				hum.AutoRotate = true
-			end
-		end
 		if hrp then
 			hrp.AssemblyLinearVelocity = Vector3.zero
 			hrp.AssemblyAngularVelocity = Vector3.zero
 			local pos = hrp.Position
 			local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
 			hrp.CFrame = flatLook.Magnitude > 0.01 and CFrame.lookAt(pos, pos + flatLook) or CFrame.new(pos)
+		end
+		if hum then
+			hum.PlatformStand = false
+			hum.AutoRotate = true
+			hum:ChangeState(Enum.HumanoidStateType.GettingUp)
 		end
 	end
 end
