@@ -13,16 +13,31 @@ local BG_SIDEBAR  = Color3.fromRGB(7, 10, 17)
 local BG_CARD     = Color3.fromRGB(15, 20, 31)
 local BG_CARD_HDR = Color3.fromRGB(19, 25, 38)
 local BG_CONTROL  = Color3.fromRGB(23, 31, 47)
-local BG_HOVER    = Color3.fromRGB(28, 38, 56)
 local BORDER_COL  = Color3.fromRGB(29, 39, 58)
 local TEXT_MAIN   = Color3.fromRGB(238, 243, 252)
 local TEXT_DIM    = Color3.fromRGB(128, 142, 168)
 local COL_ON      = Color3.fromRGB(58, 226, 120)
 
+-- Настройка фонового видео (файл в папке workspace исполнителя)
+local BG_VIDEO_FILE    = "bg.webm"
+local VIDEO_VISIBILITY = 0.10 -- 0.10 = видео видно на 10% (еле заметно)
+
 local tweenFast   = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 local tweenMed    = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 UI.ListeningBindCallback = nil :: ((Enum.KeyCode?) -> ())?
+
+local function resolveVideoAsset(fileName: string): string?
+	local getAsset = (getcustomasset or getsynasset) :: ((string) -> string)?
+	local checkFile = isfile :: ((string) -> boolean)?
+	if getAsset and checkFile and checkFile(fileName) then
+		local ok, asset = pcall(getAsset, fileName)
+		if ok and type(asset) == "string" and asset ~= "" then
+			return asset
+		end
+	end
+	return nil
+end
 
 function UI.Build()
 	local pg = player:WaitForChild("PlayerGui")
@@ -51,7 +66,7 @@ function UI.Build()
 	modalCatcher.Parent = gui
 
 	-- ========================================================================
-	-- ПЛАВАЮЩАЯ ПАНЕЛЬ АКТИВНЫХ БИНДОВ (слева поверх игры)
+	-- ПЛАВАЮЩАЯ ПАНЕЛЬ АКТИВНЫХ БИНДОВ
 	-- ========================================================================
 	local keyListFrame = Instance.new("Frame")
 	keyListFrame.Name = "KeybindList"
@@ -164,7 +179,7 @@ function UI.Build()
 	onAccentChanged(function() refreshKeyList() end)
 
 	-- ========================================================================
-	-- ОСНОВНОЕ ОКНО МЕНЮ (680 x 440)
+	-- ОСНОВНОЕ ОКНО МЕНЮ (680 x 440) + ФОНОВОЕ ВИДЕО
 	-- ========================================================================
 	local window = Instance.new("Frame")
 	window.Size = UDim2.new(0, 680, 0, 440)
@@ -181,6 +196,33 @@ function UI.Build()
 	local winScale = Instance.new("UIScale")
 	winScale.Parent = window
 
+	-- Слой фонового видео (на всю площадь окна)
+	local videoAsset = resolveVideoAsset(BG_VIDEO_FILE)
+	local bgVideo: VideoFrame? = nil
+	if videoAsset then
+		local vf = Instance.new("VideoFrame")
+		vf.Name = "BgVideo"
+		vf.Size = UDim2.new(1, 0, 1, 0)
+		vf.BackgroundTransparency = 1
+		vf.Video = videoAsset
+		vf.Looped = true
+		vf.Volume = 0
+		vf.ZIndex = 0
+		vf.Parent = window
+		vf:Play()
+		bgVideo = vf
+
+		-- Затемняющая вуаль поверх видео, чтобы оно было еле заметным
+		local dimOverlay = Instance.new("Frame")
+		dimOverlay.Name = "VideoDimmer"
+		dimOverlay.Size = UDim2.new(1, 0, 1, 0)
+		dimOverlay.BackgroundColor3 = BG_WINDOW
+		dimOverlay.BackgroundTransparency = math.clamp(VIDEO_VISIBILITY, 0.03, 0.35)
+		dimOverlay.BorderSizePixel = 0
+		dimOverlay.ZIndex = 1
+		dimOverlay.Parent = window
+	end
+
 	-- Верхняя неоновая полоска окна
 	local winTopGlow = Instance.new("Frame")
 	winTopGlow.Size = UDim2.new(1, 0, 0, 2)
@@ -189,11 +231,13 @@ function UI.Build()
 	winTopGlow.Parent = window
 	onAccentChanged(function(c) winTopGlow.BackgroundColor3 = c end)
 
-	-- Левая панель навигации
+	-- Левая панель навигации (слегка полупрозрачная, чтобы видео проступало и под ней)
 	local sidebar = Instance.new("Frame")
 	sidebar.Size = UDim2.new(0, 172, 1, 0)
 	sidebar.BackgroundColor3 = BG_SIDEBAR
+	sidebar.BackgroundTransparency = bgVideo and 0.25 or 0
 	sidebar.BorderSizePixel = 0
+	sidebar.ZIndex = 2
 	sidebar.Parent = window
 
 	local sideBorder = Instance.new("Frame")
@@ -225,7 +269,6 @@ function UI.Build()
 	logoSub.Parent = sidebar
 	onAccentChanged(function(c) logoSub.TextColor3 = c end)
 
-	-- Футер пользователя в сайдбаре
 	local userFooter = Instance.new("Frame")
 	userFooter.Size = UDim2.new(1, 0, 0, 48)
 	userFooter.Position = UDim2.new(0, 0, 1, -48)
@@ -255,7 +298,6 @@ function UI.Build()
 	avLetter.Font = Enum.Font.GothamBlack
 	avLetter.TextSize = 12
 	avLetter.Parent = avatarBadge
-
 	local uName = Instance.new("TextLabel")
 	uName.Size = UDim2.new(1, -54, 0, 16)
 	uName.Position = UDim2.new(0, 48, 0, 8)
@@ -267,7 +309,6 @@ function UI.Build()
 	uName.TextXAlignment = Enum.TextXAlignment.Left
 	uName.TextTruncate = Enum.TextTruncate.AtEnd
 	uName.Parent = userFooter
-
 	local uSub = Instance.new("TextLabel")
 	uSub.Size = UDim2.new(1, -54, 0, 14)
 	uSub.Position = UDim2.new(0, 48, 0, 24)
@@ -278,14 +319,13 @@ function UI.Build()
 	uSub.TextSize = 10
 	uSub.TextXAlignment = Enum.TextXAlignment.Left
 	uSub.Parent = userFooter
-
 	-- Верхняя панель заголовка
 	local topbar = Instance.new("Frame")
 	topbar.Size = UDim2.new(1, -172, 0, 48)
 	topbar.Position = UDim2.new(0, 172, 0, 0)
 	topbar.BackgroundTransparency = 1
+	topbar.ZIndex = 2
 	topbar.Parent = window
-
 	local topLine = Instance.new("Frame")
 	topLine.Size = UDim2.new(1, 0, 0, 1)
 	topLine.Position = UDim2.new(0, 0, 1, -1)
@@ -306,6 +346,7 @@ function UI.Build()
 	keyHint.Size = UDim2.new(0, 160, 0, 24)
 	keyHint.Position = UDim2.new(1, -176, 0.5, -12)
 	keyHint.BackgroundColor3 = BG_CARD
+	keyHint.BackgroundTransparency = bgVideo and 0.2 or 0
 	keyHint.Text = "Menu: [" .. Config.MenuKey.Name .. "]"
 	keyHint.TextColor3 = TEXT_DIM
 	keyHint.Font = Enum.Font.GothamBold
@@ -317,6 +358,7 @@ function UI.Build()
 	contentArea.Size = UDim2.new(1, -172, 1, -48)
 	contentArea.Position = UDim2.new(0, 172, 0, 48)
 	contentArea.BackgroundTransparency = 1
+	contentArea.ZIndex = 2
 	contentArea.Parent = window
 	-- Попап настройки бинда
 	local bindPopup = Instance.new("Frame")
@@ -520,12 +562,12 @@ function UI.Build()
 	end)
 	return { col1 = col1, col2 = col2 }
 	end
-	-- Карточка с автоматической раскладкой элементов внутри
 	function api.AddCard(column: Frame, titleText: string): Frame
 	local box = Instance.new("Frame")
 	box.Size = UDim2.new(1, 0, 0, 0)
 	box.AutomaticSize = Enum.AutomaticSize.Y
 	box.BackgroundColor3 = BG_CARD
+	box.BackgroundTransparency = bgVideo and 0.16 or 0
 	box.BorderSizePixel = 0
 	box.Parent = column
 	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
@@ -533,6 +575,7 @@ function UI.Build()
 	local hdr = Instance.new("Frame")
 	hdr.Size = UDim2.new(1, 0, 0, 32)
 	hdr.BackgroundColor3 = BG_CARD_HDR
+	hdr.BackgroundTransparency = bgVideo and 0.14 or 0
 	hdr.BorderSizePixel = 0
 	hdr.Parent = box
 	Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
@@ -540,6 +583,7 @@ function UI.Build()
 	hdrCover.Size = UDim2.new(1, 0, 0, 8)
 	hdrCover.Position = UDim2.new(0, 0, 1, -8)
 	hdrCover.BackgroundColor3 = BG_CARD_HDR
+	hdrCover.BackgroundTransparency = bgVideo and 0.14 or 0
 	hdrCover.BorderSizePixel = 0
 	hdrCover.Parent = hdr
 	local hdrDot = Instance.new("Frame")
@@ -798,7 +842,6 @@ function UI.Build()
 	end
 	end)
 	end
-	-- Новый сегментированный селектор режимов
 	function api.AddSelector(parent: Frame, labelText: string, options: { string }, initial: string, onChange: (string) -> ())
 	local selected = initial
 	local holder = Instance.new("Frame")
@@ -858,18 +901,16 @@ function UI.Build()
 	end
 	end)
 	end
-	-- Перетаскивание окна за шапку или сайдбар
 	local draggingWin = false
 	local dragStart = Vector3.zero
 	local winStart = UDim2.new()
-	local function beginDrag(inp: InputObject)
+	topbar.InputBegan:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
 	draggingWin = true
 	dragStart = inp.Position
 	winStart = window.Position
 	end
-	end
-	topbar.InputBegan:Connect(beginDrag)
+	end)
 	UserInputService.InputChanged:Connect(function(inp)
 	if draggingWin and inp.UserInputType == Enum.UserInputType.MouseMovement then
 	local delta = inp.Position - dragStart
@@ -887,6 +928,7 @@ function UI.Build()
 	modalCatcher.Visible = menuOpen
 	if menuOpen then
 	window.Visible = true
+	if bgVideo then bgVideo:Play() end
 	TweenService:Create(winScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
 	TweenService:Create(window, tweenMed, { BackgroundTransparency = 0 }):Play()
 	else
@@ -895,7 +937,10 @@ function UI.Build()
 	local t = TweenService:Create(winScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.92 })
 	TweenService:Create(window, TweenInfo.new(0.15), { BackgroundTransparency = 1 }):Play()
 	t.Completed:Once(function()
-	if not menuOpen then window.Visible = false end
+	if not menuOpen then
+	window.Visible = false
+	if bgVideo then bgVideo:Pause() end
+	end
 	end)
 	t:Play()
 	end
