@@ -8,18 +8,21 @@ local folder = script.Parent
 local Config  = require(folder:WaitForChild("Config"))
 local UI      = require(folder:WaitForChild("UI"))
 local Flight  = require(folder:WaitForChild("Flight"))
+local MM2     = require(folder:WaitForChild("MM2"))
 local Visuals = require(folder:WaitForChild("Visuals"))
-require(folder:WaitForChild("MM2"))
 
 local app = UI.Build()
 Visuals.Init(app.gui)
+MM2.Init(app.gui)
 
 app.AddSection(58, "FEATURES")
 local pageMovement = app.AddTab("Movement", "Movement", 78)
 local pageVisuals  = app.AddTab("Visuals",  "Visuals",  114)
 local pageMM2      = app.AddTab("MM2",      "MM2",      150)
 
--- Movement
+-- ============================================================================
+-- MOVEMENT
+-- ============================================================================
 local boxFly = app.AddGroupBox(pageMovement, "Flight Controller", 1, 0, 124)
 Flight.BindUI(app.AddToggle(
 	boxFly, 38, "Enable Flight", false,
@@ -32,7 +35,9 @@ app.AddSlider(boxFly, 74, "Flight Speed", Config.MinSpeed, Config.MaxSpeed, Conf
 	Config.Speed = v
 end)
 
--- Visuals
+-- ============================================================================
+-- VISUALS
+-- ============================================================================
 local boxEsp = app.AddGroupBox(pageVisuals, "Player ESP", 1, 0, 196)
 local syncEspUI = app.AddToggle(
 	boxEsp, 38, "Enable ESP", Config.ESP_Enabled,
@@ -87,41 +92,60 @@ for i, preset in ipairs(Config.COLOR_PRESETS) do
 	end)
 end
 
--- MM2
-local boxMM2 = app.AddGroupBox(pageMM2, "MM2 Role ESP", 1, 0, 136)
-local syncMM2UI = app.AddToggle(
-	boxMM2, 38, "Enable Role ESP", Config.MM2_ESP_Enabled,
+-- ============================================================================
+-- MM2 (Колонка 1: Углублённый ESP | Колонка 2: Aimbot + Auto Farm / Gun Grab)
+-- ============================================================================
+local boxMM2Esp = app.AddGroupBox(pageMM2, "MM2 Role & Gun ESP", 1, 0, 326)
+local syncMM2EspUI = app.AddToggle(
+	boxMM2Esp, 36, "Enable MM2 ESP", Config.MM2_ESP_Enabled,
 	function(v) Config.MM2_ESP_Enabled = v end,
 	function() return Config.MM2_ESP_Bind end,
 	function(k) Config.MM2_ESP_Bind = k end,
 	"MM2 ESP"
 )
-app.AddToggle(boxMM2, 70, "Chams Highlight", Config.MM2_Highlight, function(v)
-	Config.MM2_Highlight = v
-end, nil, nil, nil)
-app.AddToggle(boxMM2, 102, "Show Innocents", Config.MM2_ShowInnocent, function(v)
-	Config.MM2_ShowInnocent = v
-end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 66, "Show Murderer", Config.MM2_ShowMurderer, function(v) Config.MM2_ShowMurderer = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 96, "Show Sheriff / Hero", Config.MM2_ShowSheriff, function(v) Config.MM2_ShowSheriff = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 126, "Show Innocents", Config.MM2_ShowInnocent, function(v) Config.MM2_ShowInnocent = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 156, "Chams Highlight", Config.MM2_Highlight, function(v) Config.MM2_Highlight = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 186, "Role 2D Box", Config.MM2_RoleBox, function(v) Config.MM2_RoleBox = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 216, "Role Tracers", Config.MM2_Tracers, function(v) Config.MM2_Tracers = v end, nil, nil, nil)
+app.AddToggle(boxMM2Esp, 246, "GunDrop ESP", Config.MM2_GunDrop_ESP, function(v) Config.MM2_GunDrop_ESP = v end, nil, nil, nil)
+app.AddSlider(boxMM2Esp, 280, "Chams Transparency", 0, 95, Config.MM2_ChamsAlpha, function(v)
+	Config.MM2_ChamsAlpha = v
+end)
 
-local boxLegend = app.AddGroupBox(pageMM2, "Role Legend", 2, 0, 136)
-local legendItems = {
-	{ text = "Murderer — Red (Knife)",     col = Color3.fromRGB(255, 55, 70),  y = 40 },
-	{ text = "Sheriff — Blue (Gun)",       col = Color3.fromRGB(45, 145, 255), y = 64 },
-	{ text = "Hero — Gold (Picked Gun)",   col = Color3.fromRGB(255, 200, 45), y = 88 },
-	{ text = "Innocent — Green",           col = Color3.fromRGB(65, 225, 115), y = 112 },
-}
-for _, item in ipairs(legendItems) do
-	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -20, 0, 18)
-	lbl.Position = UDim2.new(0, 12, 0, item.y)
-	lbl.BackgroundTransparency = 1
-	lbl.Text = item.text
-	lbl.TextColor3 = item.col
-	lbl.Font = Enum.Font.GothamBold
-	lbl.TextSize = 11
-	lbl.TextXAlignment = Enum.TextXAlignment.Left
-	lbl.Parent = boxLegend
-end
+local boxMM2Aim = app.AddGroupBox(pageMM2, "MM2 Aimbot (RMB)", 2, 0, 184)
+local syncMM2AimUI = app.AddToggle(
+	boxMM2Aim, 36, "Enable Aimbot", Config.MM2_Aim_Enabled,
+	function(v) Config.MM2_Aim_Enabled = v end,
+	function() return Config.MM2_Aim_Bind end,
+	function(k) Config.MM2_Aim_Bind = k end,
+	"MM2 Aim"
+)
+app.AddToggle(boxMM2Aim, 66, "Draw FOV Circle", Config.MM2_Aim_ShowFOV, function(v) Config.MM2_Aim_ShowFOV = v end, nil, nil, nil)
+app.AddToggle(boxMM2Aim, 96, "Wall Check", Config.MM2_Aim_WallCheck, function(v) Config.MM2_Aim_WallCheck = v end, nil, nil, nil)
+app.AddSlider(boxMM2Aim, 132, "Aim FOV Radius", 40, 450, Config.MM2_Aim_FOV, function(v)
+	Config.MM2_Aim_FOV = v
+end)
+
+local boxMM2Auto = app.AddGroupBox(pageMM2, "Gun Grab & Coin Farm", 2, 192, 134)
+local syncAutoGunUI = app.AddToggle(
+	boxMM2Auto, 36, "Auto Grab Gun", Config.MM2_AutoGun,
+	function(v) Config.MM2_AutoGun = v end,
+	function() return Config.MM2_AutoGun_Bind end,
+	function(k) Config.MM2_AutoGun_Bind = k end,
+	"Grab Gun"
+)
+local syncCoinFarmUI = app.AddToggle(
+	boxMM2Auto, 66, "Auto Coin Farm", Config.MM2_CoinFarm,
+	function(v) Config.MM2_CoinFarm = v end,
+	function() return Config.MM2_CoinFarm_Bind end,
+	function(k) Config.MM2_CoinFarm_Bind = k end,
+	"Coin Farm"
+)
+app.AddSlider(boxMM2Auto, 96, "Farm Speed", 16, 65, Config.MM2_FarmSpeed, function(v)
+	Config.MM2_FarmSpeed = v
+end)
 
 -- Сброс при респавне
 player.CharacterAdded:Connect(function()
@@ -152,6 +176,15 @@ UserInputService.InputBegan:Connect(function(inp, gpe)
 		syncEspUI(Config.ESP_Enabled)
 	elseif Config.MM2_ESP_Bind and inp.KeyCode == Config.MM2_ESP_Bind then
 		Config.MM2_ESP_Enabled = not Config.MM2_ESP_Enabled
-		syncMM2UI(Config.MM2_ESP_Enabled)
+		syncMM2EspUI(Config.MM2_ESP_Enabled)
+	elseif Config.MM2_Aim_Bind and inp.KeyCode == Config.MM2_Aim_Bind then
+		Config.MM2_Aim_Enabled = not Config.MM2_Aim_Enabled
+		syncMM2AimUI(Config.MM2_Aim_Enabled)
+	elseif Config.MM2_AutoGun_Bind and inp.KeyCode == Config.MM2_AutoGun_Bind then
+		Config.MM2_AutoGun = not Config.MM2_AutoGun
+		syncAutoGunUI(Config.MM2_AutoGun)
+	elseif Config.MM2_CoinFarm_Bind and inp.KeyCode == Config.MM2_CoinFarm_Bind then
+		Config.MM2_CoinFarm = not Config.MM2_CoinFarm
+		syncCoinFarmUI(Config.MM2_CoinFarm)
 	end
 end)
