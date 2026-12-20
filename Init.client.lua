@@ -25,7 +25,8 @@ Flight.BindUI(app.AddToggle(
 	boxFly, 38, "Enable Flight", false,
 	function(v) Flight.SetEnabled(v) end,
 	function() return Config.Fly_Bind end,
-	function(k) Config.Fly_Bind = k end
+	function(k) Config.Fly_Bind = k end,
+	"Flight"
 ))
 app.AddSlider(boxFly, 74, "Flight Speed", Config.MinSpeed, Config.MaxSpeed, Config.Speed, function(v)
 	Config.Speed = v
@@ -37,12 +38,13 @@ local syncEspUI = app.AddToggle(
 	boxEsp, 38, "Enable ESP", Config.ESP_Enabled,
 	function(v) Config.ESP_Enabled = v end,
 	function() return Config.ESP_Bind end,
-	function(k) Config.ESP_Bind = k end
+	function(k) Config.ESP_Bind = k end,
+	"ESP"
 )
-app.AddToggle(boxEsp, 70, "2D Bounding Box", Config.ESP_Box, function(v) Config.ESP_Box = v end, nil, nil)
-app.AddToggle(boxEsp, 102, "Skeleton Overlay", Config.ESP_Skeleton, function(v) Config.ESP_Skeleton = v end, nil, nil)
-app.AddToggle(boxEsp, 134, "Health Bar", Config.ESP_Health, function(v) Config.ESP_Health = v end, nil, nil)
-app.AddToggle(boxEsp, 164, "Name & Distance", Config.ESP_Names, function(v) Config.ESP_Names = v end, nil, nil)
+app.AddToggle(boxEsp, 70, "2D Bounding Box", Config.ESP_Box, function(v) Config.ESP_Box = v end, nil, nil, nil)
+app.AddToggle(boxEsp, 102, "Skeleton Overlay", Config.ESP_Skeleton, function(v) Config.ESP_Skeleton = v end, nil, nil, nil)
+app.AddToggle(boxEsp, 134, "Health Bar", Config.ESP_Health, function(v) Config.ESP_Health = v end, nil, nil, nil)
+app.AddToggle(boxEsp, 164, "Name & Distance", Config.ESP_Names, function(v) Config.ESP_Names = v end, nil, nil, nil)
 
 local boxEspStyle = app.AddGroupBox(pageVisuals, "Appearance & Range", 2, 0, 130)
 app.AddSlider(boxEspStyle, 38, "Render Distance", Config.ESP_MinDist, Config.ESP_MaxCap, Config.ESP_MaxDist, function(v)
@@ -91,12 +93,13 @@ Fling.BindUI(app.AddToggle(
 	boxFling, 38, "Enable Fling", false,
 	function(v) Fling.SetEnabled(v) end,
 	function() return Config.Fling_Bind end,
-	function(k) Config.Fling_Bind = k end
+	function(k) Config.Fling_Bind = k end,
+	"Fling"
 ))
 app.AddToggle(boxFling, 70, "Full NoClip", Config.Fling_NoClip, function(v)
 	Config.Fling_NoClip = v
 	if not v then Fling.Cleanup() end
-end, nil, nil)
+end, nil, nil, nil)
 app.AddSlider(boxFling, 106, "Fling Power", Config.Fling_Min, Config.Fling_Max, Config.Fling_Power, function(v)
 	Config.Fling_Power = v
 end)
