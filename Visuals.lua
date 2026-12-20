@@ -50,6 +50,7 @@ local renderConn: RBXScriptConnection? = nil
 
 local gunHighlight: Highlight? = nil
 local gunLabel: TextLabel? = nil
+local lastTextTick = 0.0
 
 local function getMyHrp(): BasePart?
 	local char = player.Character
@@ -188,21 +189,21 @@ local function drawLine2D(line: Frame, v1: Vector2, v2: Vector2, col: Color3, th
 	local dy = v2.Y - v1.Y
 	local len = math.sqrt(dx * dx + dy * dy)
 	if len < 1 then
-		line.Visible = false
+		if line.Visible then line.Visible = false end
 		return
 	end
 	line.Position = UDim2.fromOffset((v1.X + v2.X) * 0.5, (v1.Y + v2.Y) * 0.5)
 	line.Size = UDim2.fromOffset(len, thickness)
 	line.Rotation = math.deg(math.atan2(dy, dx))
 	line.BackgroundColor3 = col
-	line.Visible = true
+	if not line.Visible then line.Visible = true end
 end
 
 local function drawBone(line: Frame, a: Vector3, b: Vector3, col: Color3)
 	local p1, vis1 = camera:WorldToViewportPoint(a)
 	local p2, vis2 = camera:WorldToViewportPoint(b)
 	if not vis1 or not vis2 or p1.Z <= 0 or p2.Z <= 0 then
-		line.Visible = false
+		if line.Visible then line.Visible = false end
 		return
 	end
 	drawLine2D(line, Vector2.new(p1.X, p1.Y), Vector2.new(p2.X, p2.Y), col, 1.5)
@@ -243,35 +244,44 @@ function Visuals.Init(parentGui: ScreenGui)
 	renderConn = RunService.RenderStepped:Connect(function()
 		local generalOn = Config.ESP_Enabled
 		local mm2On = Config.MM2_ESP_Enabled
-		local myHrp = getMyHrp()
-
-		-- 1. GunDrop (читает мгновенный кэш MM2.FindGunDrop)
-		if gunHighlight and gunLabel then
-			local drop = (mm2On and Config.MM2_GunDrop_ESP) and MM2.FindGunDrop() or nil
-			if drop then
-				gunHighlight.Adornee = drop
-				gunHighlight.Enabled = true
-				local pos2D, onScr = camera:WorldToViewportPoint(drop.Position + Vector3.new(0, 1.2, 0))
-				if onScr and pos2D.Z > 0 then
-					local d = myHrp and math.floor((drop.Position - myHrp.Position).Magnitude) or 0
-					gunLabel.Position = UDim2.fromOffset(pos2D.X, pos2D.Y)
-					gunLabel.Text = string.format("[GUN DROP] %dm", d)
-					gunLabel.Visible = true
-				else
-					gunLabel.Visible = false
-				end
-			else
-				if gunHighlight.Enabled then gunHighlight.Enabled = false end
-				if gunLabel.Visible then gunLabel.Visible = false end
-			end
-		end
 
 		if not generalOn and not mm2On then
 			for _, v in visuals do
 				if v.container.Visible then v.container.Visible = false end
 				if v.highlight.Enabled then v.highlight.Enabled = false end
 			end
+			if gunHighlight and gunHighlight.Enabled then gunHighlight.Enabled = false end
+			if gunLabel and gunLabel.Visible then gunLabel.Visible = false end
 			return
+		end
+
+		local now = tick()
+		local updateText = (now - lastTextTick) >= 0.15
+		if updateText then lastTextTick = now end
+
+		local myHrp = getMyHrp()
+
+		-- 1. GunDrop
+		if gunHighlight and gunLabel then
+			local drop = (mm2On and Config.MM2_GunDrop_ESP) and MM2.FindGunDrop() or nil
+			if drop then
+				gunHighlight.Adornee = drop
+				if not gunHighlight.Enabled then gunHighlight.Enabled = true end
+				local pos2D, onScr = camera:WorldToViewportPoint(drop.Position + Vector3.new(0, 1.2, 0))
+				if onScr and pos2D.Z > 0 then
+					gunLabel.Position = UDim2.fromOffset(pos2D.X, pos2D.Y)
+					if updateText then
+						local d = myHrp and math.floor((drop.Position - myHrp.Position).Magnitude) or 0
+						gunLabel.Text = string.format("[GUN DROP] %dm", d)
+					end
+					if not gunLabel.Visible then gunLabel.Visible = true end
+				elseif gunLabel.Visible then
+					gunLabel.Visible = false
+				end
+			else
+				if gunHighlight.Enabled then gunHighlight.Enabled = false end
+				if gunLabel.Visible then gunLabel.Visible = false end
+			end
 		end
 
 		local baseAccent = Config.GetAccentColor()
@@ -301,11 +311,11 @@ function Visuals.Init(parentGui: ScreenGui)
 			local showByMM2 = roleInfo ~= nil and MM2.ShouldRender(roleInfo)
 
 			if showByMM2 and roleInfo and Config.MM2_Highlight then
-				vis.highlight.Adornee = cCache.char
+				if vis.highlight.Adornee ~= cCache.char then vis.highlight.Adornee = cCache.char end
 				vis.highlight.FillColor = roleInfo.color
 				vis.highlight.OutlineColor = roleInfo.color
 				vis.highlight.FillTransparency = math.clamp(Config.MM2_ChamsAlpha / 100, 0, 1)
-				vis.highlight.Enabled = true
+				if not vis.highlight.Enabled then vis.highlight.Enabled = true end
 			elseif vis.highlight.Enabled then
 				vis.highlight.Enabled = false
 			end
@@ -314,46 +324,48 @@ function Visuals.Init(parentGui: ScreenGui)
 				if vis.container.Visible then vis.container.Visible = false end
 				continue
 			end
-
 			local top2D, onTop = camera:WorldToViewportPoint(cCache.head.Position + Vector3.new(0, 0.65, 0))
-			local bot2D, onBot = camera:WorldToViewportPoint(cCache.hrp.Position - Vector3.new(0, 3.0, 0))
-			if (not onTop and not onBot) or top2D.Z <= 0 then
-				if vis.container.Visible then vis.container.Visible = false end
-				continue
-			end
-
-			local drawColor = (showByMM2 and roleInfo) and roleInfo.color or baseAccent
-
-			vis.container.Visible = true
-			local h = math.max(math.abs(bot2D.Y - top2D.Y), 10)
-			local w = h * 0.58
-			local leftX = top2D.X - w * 0.5
+local bot2D, onBot = camera:WorldToViewportPoint(cCache.hrp.Position - Vector3.new(0, 3.0, 0))
+if (not onTop and not onBot) or top2D.Z <= 0 then
+if vis.container.Visible then vis.container.Visible = false end
+continue
+end
+local drawColor = (showByMM2 and roleInfo) and roleInfo.color or baseAccent
+if not vis.container.Visible then vis.container.Visible = true end
+local h = math.max(math.abs(bot2D.Y - top2D.Y), 10)
+local w = h * 0.58
+local leftX = top2D.X - w * 0.5
 local topY = top2D.Y
 local showBox = (generalOn and Config.ESP_Box) or (showByMM2 and Config.MM2_RoleBox)
-vis.box.Visible = showBox
+if vis.box.Visible ~= showBox then vis.box.Visible = showBox end
 if showBox then
 vis.box.Position = UDim2.fromOffset(leftX, topY)
 vis.box.Size = UDim2.fromOffset(w, h)
 vis.boxStroke.Color = drawColor
 end
-vis.hpBg.Visible = generalOn and Config.ESP_Health
-if vis.hpBg.Visible then
+local showHp = generalOn and Config.ESP_Health
+if vis.hpBg.Visible ~= showHp then vis.hpBg.Visible = showHp end
+if showHp then
 local hpFrac = math.clamp(cCache.hum.Health / math.max(cCache.hum.MaxHealth, 1), 0, 1)
 vis.hpBg.Position = UDim2.fromOffset(leftX - 6, topY)
 vis.hpBg.Size = UDim2.fromOffset(3, h)
 vis.hpFill.Size = UDim2.new(1, 0, hpFrac, 0)
+if updateText then
 vis.hpFill.BackgroundColor3 = Color3.fromHSV(hpFrac * 0.33, 0.85, 0.95)
 end
+end
 local showNames = (generalOn and Config.ESP_Names) or (showByMM2 and Config.MM2_RoleNames)
-vis.nameTag.Visible = showNames
+if vis.nameTag.Visible ~= showNames then vis.nameTag.Visible = showNames end
 if showNames then
 vis.nameTag.Position = UDim2.fromOffset(top2D.X, topY - 3)
+if updateText then
 if showByMM2 and roleInfo then
 vis.nameTag.TextColor3 = roleInfo.color
 vis.nameTag.Text = string.format("[%s] %s [%dm]", roleInfo.role, target.DisplayName, math.floor(dist))
 else
 vis.nameTag.TextColor3 = Color3.new(1, 1, 1)
 vis.nameTag.Text = string.format("%s [%dm]", target.DisplayName, math.floor(dist))
+end
 end
 end
 if showByMM2 and roleInfo and Config.MM2_Tracers and roleInfo.role ~= "INNOCENT" then
