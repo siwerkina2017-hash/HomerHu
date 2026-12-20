@@ -28,10 +28,11 @@ local Config = {
 	MM2_ShowSheriff     = true,
 	MM2_ShowInnocent    = false,
 	MM2_Highlight       = true,
-	MM2_ChamsAlpha      = 55, -- 0..100 (прозрачность заливки)
+	MM2_ChamsAlpha      = 55,
 	MM2_RoleBox         = true,
 	MM2_RoleNames       = true,
 	MM2_Tracers         = true,
+	MM2_TracerOrigin    = "Bottom", -- "Bottom" | "Crosshair" | "Character"
 	MM2_GunDrop_ESP     = true,
 
 	-- MM2 Aimbot
@@ -40,12 +41,12 @@ local Config = {
 	MM2_Aim_HoldRMB     = true,
 	MM2_Aim_FOV         = 180,
 	MM2_Aim_ShowFOV     = true,
-	MM2_Aim_Smooth      = 35, -- 1..100 (чем меньше, тем резче)
-	MM2_Aim_Predict     = 12, -- 0..30 (делится на 100)
+	MM2_Aim_Smooth      = 35,
+	MM2_Aim_Predict     = 12,
 	MM2_Aim_WallCheck   = true,
-	MM2_Aim_Part        = "UpperTorso", -- "Head" или "UpperTorso"
+	MM2_Aim_Part        = "UpperTorso",
 
-	-- MM2 Automation (Gun Grab & Coin Farm)
+	-- MM2 Automation
 	MM2_AutoGun         = false,
 	MM2_AutoGun_Bind    = nil :: Enum.KeyCode?,
 	MM2_CoinFarm        = false,
