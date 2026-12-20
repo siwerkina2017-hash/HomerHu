@@ -1,6 +1,6 @@
 -- Loader.lua — положить в корень siwerkina2017-hash/HomerHu (ветка main)
 
-local HOST   = "https://githubusercontent.com"
+local HOST   = table.concat({ "raw", "githubusercontent", "com" }, ".")
 local OWNER  = "siwerkina2017-hash"
 local REPO   = "HomerHu"
 local BRANCH = "main"
