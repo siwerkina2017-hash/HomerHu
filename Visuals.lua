@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 local Config = require(script.Parent:WaitForChild("Config"))
+local MM2    = require(script.Parent:WaitForChild("MM2"))
 
 local Visuals = {}
 
@@ -30,6 +31,7 @@ type ESPVisual = {
 	hpFill: Frame,
 	nameTag: TextLabel,
 	bones: { Frame },
+	highlight: Highlight,
 }
 
 local visuals: { [Player]: ESPVisual } = {}
@@ -45,6 +47,7 @@ local function destroyVisual(p: Player)
 	local v = visuals[p]
 	if v then
 		v.container:Destroy()
+		v.highlight:Destroy()
 		visuals[p] = nil
 	end
 end
@@ -83,7 +86,7 @@ local function getOrCreateVisual(p: Player): ESPVisual
 	hpFill.Parent = hpBg
 
 	local nameTag = Instance.new("TextLabel")
-	nameTag.Size = UDim2.new(0, 180, 0, 16)
+	nameTag.Size = UDim2.new(0, 240, 0, 16)
 	nameTag.AnchorPoint = Vector2.new(0.5, 1)
 	nameTag.BackgroundTransparency = 1
 	nameTag.TextColor3 = Color3.new(1, 1, 1)
@@ -103,6 +106,14 @@ local function getOrCreateVisual(p: Player): ESPVisual
 		bones[i] = line
 	end
 
+	local hl = Instance.new("Highlight")
+	hl.Name = "MM2_RoleHighlight"
+	hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+	hl.FillTransparency = 0.55
+	hl.OutlineTransparency = 0.0
+	hl.Enabled = false
+	hl.Parent = espLayer
+
 	local vis: ESPVisual = {
 		container = container,
 		box = box,
@@ -111,6 +122,7 @@ local function getOrCreateVisual(p: Player): ESPVisual
 		hpFill = hpFill,
 		nameTag = nameTag,
 		bones = bones,
+		highlight = hl,
 	}
 	visuals[p] = vis
 	return vis
@@ -148,13 +160,19 @@ function Visuals.Init(parentGui: ScreenGui)
 	Players.PlayerRemoving:Connect(destroyVisual)
 
 	renderConn = RunService.RenderStepped:Connect(function()
-		if not Config.ESP_Enabled then
-			for _, v in visuals do v.container.Visible = false end
+		local generalOn = Config.ESP_Enabled
+		local mm2On = Config.MM2_ESP_Enabled
+
+		if not generalOn and not mm2On then
+			for _, v in visuals do
+				v.container.Visible = false
+				v.highlight.Enabled = false
+			end
 			return
 		end
 
 		local myHrp = getMyHrp()
-		local accent = Config.GetAccentColor()
+		local baseAccent = Config.GetAccentColor()
 
 		for _, target in Players:GetPlayers() do
 			if target == player then continue end
@@ -166,11 +184,31 @@ function Visuals.Init(parentGui: ScreenGui)
 
 			if not char or not hrp or not head or not hum or hum.Health <= 0 then
 				vis.container.Visible = false
+				vis.highlight.Enabled = false
 				continue
 			end
 
 			local dist = myHrp and (hrp.Position - myHrp.Position).Magnitude or 0
 			if dist > Config.ESP_MaxDist then
+				vis.container.Visible = false
+				vis.highlight.Enabled = false
+				continue
+			end
+
+			local roleInfo = mm2On and MM2.GetRole(target) or nil
+			local showByMM2 = roleInfo ~= nil and MM2.ShouldRender(roleInfo)
+
+			-- Подсветка сквозь стены (Highlight) для ролей MM2
+			if showByMM2 and roleInfo and Config.MM2_Highlight then
+				vis.highlight.Adornee = char
+				vis.highlight.FillColor = roleInfo.color
+				vis.highlight.OutlineColor = roleInfo.color
+				vis.highlight.Enabled = true
+			else
+				vis.highlight.Enabled = false
+			end
+
+			if not generalOn and not showByMM2 then
 				vis.container.Visible = false
 				continue
 			end
@@ -182,6 +220,8 @@ function Visuals.Init(parentGui: ScreenGui)
 				continue
 			end
 
+			local drawColor = (showByMM2 and roleInfo) and roleInfo.color or baseAccent
+
 			vis.container.Visible = true
 			local h = math.max(math.abs(bot2D.Y - top2D.Y), 10)
 			local w = h * 0.58
@@ -192,7 +232,7 @@ function Visuals.Init(parentGui: ScreenGui)
 			if Config.ESP_Box then
 				vis.box.Position = UDim2.fromOffset(leftX, topY)
 				vis.box.Size = UDim2.fromOffset(w, h)
-				vis.boxStroke.Color = accent
+				vis.boxStroke.Color = drawColor
 			end
 
 			vis.hpBg.Visible = Config.ESP_Health
@@ -204,10 +244,17 @@ function Visuals.Init(parentGui: ScreenGui)
 				vis.hpFill.BackgroundColor3 = Color3.fromHSV(hpFrac * 0.33, 0.85, 0.95)
 			end
 
-			vis.nameTag.Visible = Config.ESP_Names
-			if Config.ESP_Names then
+			local showNames = Config.ESP_Names or showByMM2
+			vis.nameTag.Visible = showNames
+			if showNames then
 				vis.nameTag.Position = UDim2.fromOffset(top2D.X, topY - 3)
-				vis.nameTag.Text = string.format("%s [%dm]", target.DisplayName, math.floor(dist))
+				if showByMM2 and roleInfo then
+					vis.nameTag.TextColor3 = roleInfo.color
+					vis.nameTag.Text = string.format("[%s] %s [%dm]", roleInfo.role, target.DisplayName, math.floor(dist))
+				else
+					vis.nameTag.TextColor3 = Color3.new(1, 1, 1)
+					vis.nameTag.Text = string.format("%s [%dm]", target.DisplayName, math.floor(dist))
+				end
 			end
 
 			if Config.ESP_Skeleton then
@@ -218,7 +265,7 @@ function Visuals.Init(parentGui: ScreenGui)
 						local pA = char:FindFirstChild(pair[1]) :: BasePart?
 						local pB = char:FindFirstChild(pair[2]) :: BasePart?
 						if pA and pB then
-							drawBone(bone, pA.Position, pB.Position, accent)
+							drawBone(bone, pA.Position, pB.Position, drawColor)
 						else
 							bone.Visible = false
 						end
