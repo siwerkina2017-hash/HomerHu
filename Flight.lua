@@ -85,7 +85,6 @@ function Flight.SetEnabled(state: boolean)
 			humanoid.PlatformStand = true
 			linearVel.VectorVelocity = getDirection() * Config.Speed
 			if alignOri then
-				alignOri.Enabled = true
 				alignOri.CFrame = camera.CFrame.Rotation
 			end
 		end)
