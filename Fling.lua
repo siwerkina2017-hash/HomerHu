@@ -13,49 +13,43 @@ local hbConn: RBXScriptConnection? = nil
 local rsConn: RBXScriptConnection? = nil
 
 local savedCollide: { [BasePart]: boolean } = {}
-local savedPhys: { [BasePart]: PhysicalProperties? } = {}
-local anchorCF: CFrame? = nil
-local preStepVel: Vector3 = Vector3.zero
-local smoothPos: Vector3 = Vector3.zero
-local spinAngle = 0.0
-local movel = 0.1
-local stopping = false
+local basePos: Vector3? = nil
+local smoothCamPos: Vector3 = Vector3.zero
+local orbitAngle = 0.0
+local pulseSign = 1
 
 local uiSync: ((boolean) -> ())? = nil
 local targetSync: ((string) -> ())? = nil
 
-local function getRoot(): (BasePart?, Humanoid?)
+local function getCharacter(): (Model?, BasePart?, Humanoid?)
 	local char = player.Character
-	if not char then return nil, nil end
+	if not char then return nil, nil, nil end
 	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char:FindFirstChildOfClass("Humanoid")
-	return hrp, hum
+	return char, hrp, hum
 end
 
-local function restoreParts()
+local function getFloorY(char: Model, origin: Vector3): number?
+	local params = RaycastParams.new()
+	params.FilterDescendantsInstances = { char }
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local hit = workspace:Raycast(origin + Vector3.new(0, 4, 0), Vector3.new(0, -16, 0), params)
+	return hit and hit.Position.Y or nil
+end
+
+local function restoreCollisions()
 	for part, orig in savedCollide do
 		if part and part.Parent then
 			part.CanCollide = orig
 		end
 	end
 	table.clear(savedCollide)
-
-	for part, phys in savedPhys do
-		if part and part.Parent then
-			part.CustomPhysicalProperties = phys
-		end
-	end
-	table.clear(savedPhys)
 end
 
-local function resetCamera()
-	local _, hum = getRoot()
+local function clearCameraOffset()
+	local _, _, hum = getCharacter()
 	if hum then
 		hum.CameraOffset = Vector3.zero
-	end
-	camera.CameraType = Enum.CameraType.Custom
-	if hum then
-		camera.CameraSubject = hum
 	end
 end
 
@@ -68,27 +62,27 @@ function Fling.BindTargetLabel(cb: (string) -> ())
 end
 
 function Fling.CycleTarget()
-	local others: { Player } = {}
+	local list: { Player } = {}
 	for _, p in Players:GetPlayers() do
 		if p ~= player then
-			table.insert(others, p)
+			table.insert(list, p)
 		end
 	end
-	if #others == 0 then
+	if #list == 0 then
 		Config.Fling_Target = nil
 		if targetSync then targetSync("None") end
 		return
 	end
-	local idx = 1
-	for i, p in ipairs(others) do
+	local nextIdx = 1
+	for i, p in ipairs(list) do
 		if p == Config.Fling_Target then
-			idx = (i % #others) + 1
+			nextIdx = (i % #list) + 1
 			break
 		end
 	end
-	Config.Fling_Target = others[idx]
+	Config.Fling_Target = list[nextIdx]
 	if targetSync then
-		targetSync(others[idx].DisplayName)
+		targetSync(list[nextIdx].DisplayName)
 	end
 end
 
@@ -96,9 +90,9 @@ function Fling.Cleanup()
 	if stepConn then stepConn:Disconnect(); stepConn = nil end
 	if hbConn then hbConn:Disconnect(); hbConn = nil end
 	if rsConn then rsConn:Disconnect(); rsConn = nil end
-	anchorCF = nil
-	resetCamera()
-	restoreParts()
+	basePos = nil
+	clearCameraOffset()
+	restoreCollisions()
 end
 
 function Fling.SetEnabled(state: boolean)
@@ -106,104 +100,68 @@ function Fling.SetEnabled(state: boolean)
 	Config.Fling_Enabled = state
 	if uiSync then uiSync(state) end
 
+	local char, hrp, hum = getCharacter()
+
+	-- БЕЗОПАСНОЕ ВЫКЛЮЧЕНИЕ (исключает смерть от падения и провал под карту)
 	if not state then
-		stopping = true
-		if stepConn then stepConn:Disconnect(); stepConn = nil end
-		if hbConn then hbConn:Disconnect(); hbConn = nil end
-		if rsConn then rsConn:Disconnect(); rsConn = nil end
-		resetCamera()
+		local lastPos = basePos or (hrp and hrp.Position)
+		Fling.Cleanup()
 
-		local hrp, hum = getRoot()
-		if hrp and hum then
-			local exitPos = (anchorCF and anchorCF.Position or hrp.Position) + Vector3.new(0, 1.5, 0)
-			anchorCF = nil
+		if char and hrp and hum then
+			local safeY = lastPos and getFloorY(char, lastPos)
+			local finalPos = lastPos or hrp.Position
+			if safeY and not Config.Fly_Enabled then
+				finalPos = Vector3.new(finalPos.X, safeY + 3.1, finalPos.Z)
+			end
 
-			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-			hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+			hrp.AssemblyLinearVelocity = Vector3.zero
+			hrp.AssemblyAngularVelocity = Vector3.zero
 
-			task.spawn(function()
-				for _ = 1, 5 do
-					local r, h = getRoot()
-					if r then
-						r.AssemblyLinearVelocity = Vector3.zero
-						r.AssemblyAngularVelocity = Vector3.zero
-						r.CFrame = CFrame.new(exitPos) * r.CFrame.Rotation
-					end
-					if h then
-						h:ChangeState(Enum.HumanoidStateType.GettingUp)
-					end
-					RunService.Stepped:Wait()
-					if r then
-						r.AssemblyLinearVelocity = Vector3.zero
-						r.AssemblyAngularVelocity = Vector3.zero
-					end
-					RunService.Heartbeat:Wait()
-				end
+			local look = camera.CFrame.LookVector
+			local flatLook = Vector3.new(look.X, 0, look.Z)
+			hrp.CFrame = flatLook.Magnitude > 0.01
+				and CFrame.lookAt(finalPos, finalPos + flatLook)
+				or CFrame.new(finalPos)
 
-				restoreParts()
-
-				local r, h = getRoot()
-				if r and not Config.Fly_Enabled then
-					local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
-					r.CFrame = flatLook.Magnitude > 0.01 and CFrame.lookAt(exitPos, exitPos + flatLook) or CFrame.new(exitPos)
-					r.AssemblyLinearVelocity = Vector3.zero
-					r.AssemblyAngularVelocity = Vector3.zero
-				end
-				if h then
-					h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-					h:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
-					h:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
-					if not Config.Fly_Enabled then
-						h.PlatformStand = false
-						h.AutoRotate = true
-						h:ChangeState(Enum.HumanoidStateType.Running)
-					else
-						h.AutoRotate = false
-					end
-				end
-				stopping = false
-			end)
-		else
-			anchorCF = nil
-			restoreParts()
-			stopping = false
+			hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+			hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, true)
+			if not Config.Fly_Enabled then
+				hum.PlatformStand = false
+				hum.AutoRotate = true
+				hum:ChangeState(Enum.HumanoidStateType.Running)
+			end
 		end
 		return
 	end
 
-	stopping = false
+	-- ВКЛЮЧЕНИЕ
+	if not char or not hrp or not hum or hum.Health <= 0 then
+		Config.Fling_Enabled = false
+		if uiSync then uiSync(false) end
+		return
+	end
+
 	Fling.Cleanup()
 
-	local startHrp, startHum = getRoot()
-	if not startHrp or not startHum then return end
+	basePos = hrp.Position
+	smoothCamPos = hrp.Position
+	orbitAngle = 0.0
+	pulseSign = 1
 
-	camera.CameraType = Enum.CameraType.Custom
-	camera.CameraSubject = startHum
+	hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+	hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+	hum.AutoRotate = false
 
-	anchorCF = startHrp.CFrame
-	smoothPos = startHrp.Position
-	spinAngle = 0.0
-	movel = 0.1
-
-	savedPhys[startHrp] = startHrp.CustomPhysicalProperties
-	startHrp.CustomPhysicalProperties = PhysicalProperties.new(100, 0.0, 1.0, 100, 100)
-
-	-- 1. PRE-PHYSICS (Stepped): фиксируем якорь движения и подаём боевой импульс на физический тик
+	-- 1. PRE-PHYSICS (Stepped): NoClip + расчёт опорной позиции + ударный проход
 	stepConn = RunService.Stepped:Connect(function(_, dt)
-		if not Config.Fling_Enabled or stopping then return end
-		local hrp, hum = getRoot()
-		local char = player.Character
-		if not char or not hrp or not hum or hum.Health <= 0 then
+		local c, root, humanoid = getCharacter()
+		if not c or not root or not humanoid or humanoid.Health <= 0 then
 			Fling.SetEnabled(false)
 			return
 		end
 
-		hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-		hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
-
 		if Config.Fling_NoClip then
-			for _, inst in char:GetDescendants() do
+			for _, inst in c:GetDescendants() do
 				if inst:IsA("BasePart") then
 					if savedCollide[inst] == nil then
 						savedCollide[inst] = inst.CanCollide
@@ -213,7 +171,10 @@ function Fling.SetEnabled(state: boolean)
 			end
 		end
 
-		-- Обновляем опорную координату (привязка к цели или текущая позиция игрока)
+		orbitAngle += dt * 50.0
+		local power = Config.Fling_Power
+
+		-- Определяем, где должен находиться игрок
 		if Config.Fling_Lock then
 			local target = Config.Fling_Target
 			if not target or not target.Parent then
@@ -224,72 +185,91 @@ function Fling.SetEnabled(state: boolean)
 				local tHrp = target.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 				local tHum = target.Character:FindFirstChildOfClass("Humanoid")
 				if tHrp and tHum and tHum.Health > 0 then
-					local targetPos = tHrp.Position + tHrp.AssemblyLinearVelocity * 0.11
-					anchorCF = CFrame.new(targetPos) * hrp.CFrame.Rotation
+					basePos = tHrp.Position + tHrp.AssemblyLinearVelocity * 0.12
 				end
 			end
+		elseif Config.Fly_Enabled then
+			basePos = root.Position
 		else
-			-- Защита от телепортационного выброса: если физика откинула больше чем на 20 стадов за кадр, оставляем старый якорь
-			if not anchorCF or (hrp.Position - anchorCF.Position).Magnitude < 20 then
-				anchorCF = hrp.CFrame
+			-- Обычная ходьба по земле без провала под пол
+			local pos = basePos or root.Position
+			local move = humanoid.MoveDirection
+			if move.Magnitude > 0.01 then
+				pos += move.Unit * (humanoid.WalkSpeed * dt)
 			end
+			local floorY = getFloorY(c, pos)
+			if floorY then
+				pos = Vector3.new(pos.X, floorY + 3.0, pos.Z)
+			end
+			basePos = pos
 		end
 
-		if not anchorCF then return end
-		hrp.CFrame = anchorCF
+		if not basePos then return end
 
-		preStepVel = hrp.AssemblyLinearVelocity
-		local power = Config.Fling_Power
-		spinAngle += dt * 45.0
+		-- Микро-орбита вокруг опорной точки для гарантированного касания хитбокса цели
+		local strikeOffset = Vector3.new(
+			math.cos(orbitAngle) * 1.15,
+			math.sin(orbitAngle * 1.5) * 0.35,
+			math.sin(orbitAngle) * 1.15
+		)
+		local strikePos = basePos + strikeOffset
+		local rot = Config.Fly_Enabled
+			and camera.CFrame.Rotation
+			or CFrame.Angles(0, orbitAngle * 2.0, 0)
 
-		local outDir = preStepVel.Magnitude > 2
-			and Vector3.new(preStepVel.X, 0.45, preStepVel.Z).Unit
-			or Vector3.new(math.cos(spinAngle), 0.45, math.sin(spinAngle)).Unit
+		root.CFrame = CFrame.new(strikePos) * rot
 
-		-- Инъекция импульса строго на время шага физического солвера
-		hrp.AssemblyLinearVelocity = outDir * power + Vector3.new(0, movel, 0)
-		hrp.AssemblyAngularVelocity = Vector3.new(power, power, power)
-		movel = -movel
+		-- Подача импульса строго на физический тик (в сторону + вверх за карту)
+		local flingVec = Vector3.new(
+			math.cos(orbitAngle + 1.57) * power,
+			power * 0.55 * pulseSign,
+			math.sin(orbitAngle + 1.57) * power
+		)
+		pulseSign = -pulseSign
+
+		root.AssemblyLinearVelocity = flingVec
+		root.AssemblyAngularVelocity = Vector3.new(power, power, power)
 	end)
 
-	-- 2. POST-PHYSICS (Heartbeat): сразу после передачи импульса возвращаем персонажа в anchorCF и гасим отдачу
+	-- 2. POST-PHYSICS (Heartbeat): мгновенный возврат в basePos и сброс скорости (исключает самоотброс и урон от падения)
 	hbConn = RunService.Heartbeat:Connect(function()
-		if not Config.Fling_Enabled or stopping then return end
-		local hrp = getRoot()
-		if not hrp or not anchorCF then return end
+		local _, root = getCharacter()
+		if not root or not basePos then return end
 
-		hrp.CFrame = anchorCF
-		if Config.Fly_Enabled then
-			hrp.AssemblyLinearVelocity = preStepVel
-		else
-			hrp.AssemblyLinearVelocity = Vector3.new(
-				math.clamp(preStepVel.X, -80, 80),
-				math.clamp(preStepVel.Y, -40, 40),
-				math.clamp(preStepVel.Z, -80, 80)
-			)
+		if not Config.Fly_Enabled then
+			root.AssemblyLinearVelocity = Vector3.zero
 		end
-		hrp.AssemblyAngularVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+
+		local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+		local stableRot = Config.Fly_Enabled
+			and camera.CFrame.Rotation
+			or (flatLook.Magnitude > 0.01 and CFrame.lookAt(Vector3.zero, flatLook) or CFrame.identity)
+
+		root.CFrame = CFrame.new(basePos) * stableRot
 	end)
 
-	-- 3. RENDER (RenderStepped): удерживаем якорь до отрисовки и сглаживаем камеру
+	-- 3. RENDER (RenderStepped): удерживаем ровную стойку и сглаживаем камеру через CameraOffset
 	rsConn = RunService.RenderStepped:Connect(function(dt)
-		if not Config.Fling_Enabled or stopping then return end
-		local hrp, hum = getRoot()
-		if not hrp or not hum or not anchorCF then return end
+		local _, root, humanoid = getCharacter()
+		if not root or not humanoid or not basePos then return end
 
-		hrp.CFrame = anchorCF
-		hrp.AssemblyAngularVelocity = Vector3.zero
+		local flatLook = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+		local stableRot = Config.Fly_Enabled
+			and camera.CFrame.Rotation
+			or (flatLook.Magnitude > 0.01 and CFrame.lookAt(Vector3.zero, flatLook) or CFrame.identity)
+
+		root.CFrame = CFrame.new(basePos) * stableRot
 
 		if Config.Fling_AntiShake then
-			local targetPos = anchorCF.Position
-			if (targetPos - smoothPos).Magnitude > 25 then
-				smoothPos = targetPos
+			if (basePos - smoothCamPos).Magnitude > 25 then
+				smoothCamPos = basePos
 			else
-				smoothPos = smoothPos:Lerp(targetPos, math.clamp(dt * 24, 0, 1))
+				smoothCamPos = smoothCamPos:Lerp(basePos, math.clamp(dt * 24, 0, 1))
 			end
-			hum.CameraOffset = hrp.CFrame:VectorToObjectSpace(smoothPos - targetPos)
+			humanoid.CameraOffset = root.CFrame:VectorToObjectSpace(smoothCamPos - basePos)
 		else
-			hum.CameraOffset = Vector3.zero
+			humanoid.CameraOffset = Vector3.zero
 		end
 	end)
 end
@@ -302,4 +282,3 @@ Players.PlayerRemoving:Connect(function(p)
 end)
 
 return Fling
-
