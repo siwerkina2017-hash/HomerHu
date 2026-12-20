@@ -22,10 +22,22 @@ local ROLE_COLORS = {
 }
 
 local mainConn: RBXScriptConnection? = nil
+local descAddConn: RBXScriptConnection? = nil
+local descRemConn: RBXScriptConnection? = nil
+
 local fovCircle: Frame? = nil
 local fovStroke: UIStroke? = nil
 local lastGrabTick = 0.0
 local farmIndex = 1
+
+-- Событийный кэш объектов карты (ноль вызовов GetDescendants в кадре)
+local cachedGunDrop: BasePart? = nil
+local cachedCoins: { BasePart } = {}
+local coinSet: { [BasePart]: boolean } = {}
+
+-- Кэш ролей с обновлением по таймеру 0.25с
+local roleCache: { [Player]: RoleInfo } = {}
+local lastRoleUpdate = 0.0
 
 local function getMyParts(): (Model?, BasePart?, Humanoid?)
 	local char = player.Character
@@ -33,6 +45,46 @@ local function getMyParts(): (Model?, BasePart?, Humanoid?)
 	local hrp = char:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	return char, hrp, hum
+end
+
+local function registerInstance(inst: Instance)
+	if inst.Name == "GunDrop" then
+		if inst:IsA("BasePart") then
+			cachedGunDrop = inst
+		elseif inst:IsA("Model") then
+			cachedGunDrop = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
+		end
+	elseif inst.Name == "Coin_Server" and inst:IsA("BasePart") then
+		if not coinSet[inst] then
+			coinSet[inst] = true
+			table.insert(cachedCoins, inst)
+		end
+	end
+end
+
+local function unregisterInstance(inst: Instance)
+	if inst == cachedGunDrop or (inst.Name == "GunDrop" and cachedGunDrop and inst:IsAncestorOf(cachedGunDrop)) then
+		cachedGunDrop = nil
+	elseif inst:IsA("BasePart") and coinSet[inst] then
+		coinSet[inst] = nil
+	end
+end
+
+local function bootstrapWorldCache()
+	cachedGunDrop = nil
+	table.clear(cachedCoins)
+	table.clear(coinSet)
+
+	-- Однократная индексация при инициализации
+	for _, inst in workspace:GetDescendants() do
+		registerInstance(inst)
+	end
+
+	if descAddConn then descAddConn:Disconnect() end
+	if descRemConn then descRemConn:Disconnect() end
+
+	descAddConn = workspace.DescendantAdded:Connect(registerInstance)
+	descRemConn = workspace.DescendantRemoving:Connect(unregisterInstance)
 end
 
 local function hasToolNamed(p: Player, toolName: string): boolean
@@ -47,42 +99,51 @@ local function hasToolNamed(p: Player, toolName: string): boolean
 	return false
 end
 
-local function sheriffAlive(): boolean
+local function refreshAllRoles()
+	local hasAliveSheriff = false
 	for _, p in Players:GetPlayers() do
-		local r = p:GetAttribute("Role")
-		if r == "Sheriff" then
+		if p:GetAttribute("Role") == "Sheriff" then
 			local char = p.Character
 			local hum = char and char:FindFirstChildOfClass("Humanoid")
 			if hum and hum.Health > 0 then
-				return true
+				hasAliveSheriff = true
+				break
 			end
 		end
 	end
-	return false
+
+	for _, p in Players:GetPlayers() do
+		if hasToolNamed(p, "Knife") then
+			roleCache[p] = { role = "MURDERER", color = ROLE_COLORS.Murderer }
+		elseif hasToolNamed(p, "Gun") then
+			local attr = p:GetAttribute("Role")
+			if attr == "Hero" or (attr ~= "Sheriff" and not hasAliveSheriff) then
+				roleCache[p] = { role = "HERO", color = ROLE_COLORS.Hero }
+			else
+				roleCache[p] = { role = "SHERIFF", color = ROLE_COLORS.Sheriff }
+			end
+		else
+			local roleAttr = p:GetAttribute("Role")
+			if roleAttr == "Murderer" then
+				roleCache[p] = { role = "MURDERER", color = ROLE_COLORS.Murderer }
+			elseif roleAttr == "Sheriff" then
+				roleCache[p] = { role = "SHERIFF", color = ROLE_COLORS.Sheriff }
+			elseif roleAttr == "Hero" then
+				roleCache[p] = { role = "HERO", color = ROLE_COLORS.Hero }
+			else
+				roleCache[p] = { role = "INNOCENT", color = ROLE_COLORS.Innocent }
+			end
+		end
+	end
 end
 
 function MM2.GetRole(p: Player): RoleInfo
-	if hasToolNamed(p, "Knife") then
-		return { role = "MURDERER", color = ROLE_COLORS.Murderer }
+	local now = tick()
+	if (now - lastRoleUpdate) >= 0.25 then
+		lastRoleUpdate = now
+		refreshAllRoles()
 	end
-	if hasToolNamed(p, "Gun") then
-		local attr = p:GetAttribute("Role")
-		if attr == "Hero" or (attr ~= "Sheriff" and not sheriffAlive()) then
-			return { role = "HERO", color = ROLE_COLORS.Hero }
-		end
-		return { role = "SHERIFF", color = ROLE_COLORS.Sheriff }
-	end
-
-	local roleAttr = p:GetAttribute("Role")
-	if roleAttr == "Murderer" then
-		return { role = "MURDERER", color = ROLE_COLORS.Murderer }
-	elseif roleAttr == "Sheriff" then
-		return { role = "SHERIFF", color = ROLE_COLORS.Sheriff }
-	elseif roleAttr == "Hero" then
-		return { role = "HERO", color = ROLE_COLORS.Hero }
-	end
-
-	return { role = "INNOCENT", color = ROLE_COLORS.Innocent }
+	return roleCache[p] or { role = "INNOCENT", color = ROLE_COLORS.Innocent }
 end
 
 function MM2.ShouldRender(info: RoleInfo): boolean
@@ -99,15 +160,10 @@ function MM2.ShouldRender(info: RoleInfo): boolean
 end
 
 function MM2.FindGunDrop(): BasePart?
-	for _, inst in workspace:GetDescendants() do
-		if inst.Name == "GunDrop" then
-			if inst:IsA("BasePart") then
-				return inst
-			elseif inst:IsA("Model") then
-				return inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart")
-			end
-		end
+	if cachedGunDrop and cachedGunDrop.Parent then
+		return cachedGunDrop
 	end
+	cachedGunDrop = nil
 	return nil
 end
 
@@ -124,8 +180,7 @@ local function isPartVisible(targetPart: BasePart, targetChar: Model): boolean
 	end
 	params.FilterDescendantsInstances = ignore
 	params.FilterType = Enum.RaycastFilterType.Exclude
-	local hit = workspace:Raycast(origin, dir, params)
-	return hit == nil
+	return workspace:Raycast(origin, dir, params) == nil
 end
 
 local function getAimTarget(): BasePart?
@@ -158,7 +213,9 @@ local function getAimTarget(): BasePart?
 		local screenPos, onScreen = camera:WorldToViewportPoint(aimPart.Position)
 		if not onScreen or screenPos.Z <= 0 then continue end
 
-		local dist2D = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+		local dx = screenPos.X - mousePos.X
+		local dy = screenPos.Y - mousePos.Y
+		local dist2D = math.sqrt(dx * dx + dy * dy)
 		if dist2D <= bestDist and isPartVisible(aimPart, char) then
 			bestDist = dist2D
 			bestPart = aimPart
@@ -168,16 +225,24 @@ local function getAimTarget(): BasePart?
 	return bestPart
 end
 
-local function collectCoins(): { BasePart }
-	local coins: { BasePart } = {}
-	for _, inst in workspace:GetDescendants() do
-		if inst.Name == "Coin_Server" and inst:IsA("BasePart") then
-			if inst.Transparency < 1 and inst:FindFirstChild("TouchInterest") then
-				table.insert(coins, inst)
-			end
+local function getNextValidCoin(): BasePart?
+	local count = #cachedCoins
+	if count == 0 then return nil end
+
+	for _ = 1, count do
+		if farmIndex > #cachedCoins then
+			farmIndex = 1
+		end
+		local coin = cachedCoins[farmIndex]
+		if coin and coin.Parent and coinSet[coin] and coin.Transparency < 1 and coin:FindFirstChild("TouchInterest") then
+			return coin
+		else
+			if coin then coinSet[coin] = nil end
+			table.remove(cachedCoins, farmIndex)
+			if #cachedCoins == 0 then return nil end
 		end
 	end
-	return coins
+	return nil
 end
 
 function MM2.GrabGunOnce(): boolean
@@ -204,6 +269,13 @@ function MM2.Init(parentGui: ScreenGui)
 	if mainConn then mainConn:Disconnect() end
 	if fovCircle then fovCircle:Destroy() end
 
+	bootstrapWorldCache()
+	refreshAllRoles()
+
+	Players.PlayerRemoving:Connect(function(p)
+		roleCache[p] = nil
+	end)
+
 	local circle = Instance.new("Frame")
 	circle.Name = "MM2_FOV_Circle"
 	circle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -223,7 +295,7 @@ function MM2.Init(parentGui: ScreenGui)
 	fovStroke = stroke
 
 	mainConn = RunService.RenderStepped:Connect(function(dt)
-		-- 1. Отрисовка круга FOV
+		-- 1. Круг FOV (обновляем только при включённом Aimbot + ShowFOV)
 		if fovCircle and fovStroke then
 			if Config.MM2_Aim_Enabled and Config.MM2_Aim_ShowFOV then
 				local mPos = UserInputService:GetMouseLocation()
@@ -232,7 +304,7 @@ function MM2.Init(parentGui: ScreenGui)
 				fovCircle.Size = UDim2.fromOffset(d, d)
 				fovStroke.Color = Config.GetAccentColor()
 				fovCircle.Visible = true
-			else
+			elseif fovCircle.Visible then
 				fovCircle.Visible = false
 			end
 		end
@@ -252,38 +324,31 @@ function MM2.Init(parentGui: ScreenGui)
 			end
 		end
 
-		-- 3. Auto Grab Gun (автоподбор упавшего пистолета)
-		if Config.MM2_AutoGun and (tick() - lastGrabTick) > 0.75 then
+		-- 3. Auto Grab Gun (работает по O(1) кэшу без сканирования workspace)
+		if Config.MM2_AutoGun and cachedGunDrop and (tick() - lastGrabTick) > 0.75 then
 			if MM2.GrabGunOnce() then
 				lastGrabTick = tick()
 			end
 		end
 
-		-- 4. Coin Farm (плавный полёт к монетам по карте)
-		if Config.MM2_CoinFarm and not Config.Fly_Enabled then
-			local _, hrp, hum = getMyParts()
-			if hrp and hum and hum.Health > 0 then
-				local coins = collectCoins()
-				if #coins > 0 then
-					if farmIndex > #coins then farmIndex = 1 end
-					local targetCoin = coins[farmIndex]
-					if targetCoin and targetCoin.Parent then
-						local toCoin = targetCoin.Position - hrp.Position
-						local dist = toCoin.Magnitude
-						if dist < 3.2 then
-							farmIndex += 1
-						else
-							hrp.AssemblyLinearVelocity = Vector3.zero
-							local step = math.min(dist, Config.MM2_FarmSpeed * dt)
-							hrp.CFrame = CFrame.new(hrp.Position + toCoin.Unit * step) * hrp.CFrame.Rotation
-						end
-					else
-						farmIndex += 1
-					end
-				end
-			end
-		end
-	end)
-end
-
-return MM2
+		-- 4. Coin Farm (работает по O(1) кэшу без сканирования workspace)
+        if Config.MM2_CoinFarm and not Config.Fly_Enabled then
+            local _, hrp, hum = getMyParts()
+            if hrp and hum and hum.Health > 0 then
+            local targetCoin = getNextValidCoin()
+            if targetCoin then
+            local toCoin = targetCoin.Position - hrp.Position
+            local dist = toCoin.Magnitude
+            if dist < 3.2 then
+            farmIndex += 1
+            else
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            local step = math.min(dist, Config.MM2_FarmSpeed * dt)
+            hrp.CFrame = CFrame.new(hrp.Position + toCoin.Unit * step) * hrp.CFrame.Rotation
+            end
+            end
+            end
+            end
+            end)
+            end
+            return MM2
