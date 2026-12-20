@@ -8,16 +8,19 @@ local Config = require(script.Parent:WaitForChild("Config"))
 
 local UI = {}
 
-local BG_WINDOW  = Color3.fromRGB(11, 16, 26)
-local BG_SIDEBAR = Color3.fromRGB(8, 12, 20)
-local BG_CARD    = Color3.fromRGB(16, 22, 34)
-local BG_CONTROL = Color3.fromRGB(22, 30, 46)
-local BORDER_COL = Color3.fromRGB(28, 39, 58)
-local NL_BLUE    = Color3.fromRGB(24, 148, 255)
-local TEXT_MAIN  = Color3.fromRGB(232, 238, 248)
-local TEXT_DIM   = Color3.fromRGB(122, 136, 160)
-local COL_ON     = Color3.fromRGB(58, 226, 120)
-local tweenFast  = TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local BG_WINDOW   = Color3.fromRGB(10, 14, 22)
+local BG_SIDEBAR  = Color3.fromRGB(7, 10, 17)
+local BG_CARD     = Color3.fromRGB(15, 20, 31)
+local BG_CARD_HDR = Color3.fromRGB(19, 25, 38)
+local BG_CONTROL  = Color3.fromRGB(23, 31, 47)
+local BG_HOVER    = Color3.fromRGB(28, 38, 56)
+local BORDER_COL  = Color3.fromRGB(29, 39, 58)
+local TEXT_MAIN   = Color3.fromRGB(238, 243, 252)
+local TEXT_DIM    = Color3.fromRGB(128, 142, 168)
+local COL_ON      = Color3.fromRGB(58, 226, 120)
+
+local tweenFast   = TweenInfo.new(0.16, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+local tweenMed    = TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 
 UI.ListeningBindCallback = nil :: ((Enum.KeyCode?) -> ())?
 
@@ -25,6 +28,14 @@ function UI.Build()
 	local pg = player:WaitForChild("PlayerGui")
 	local old = pg:FindFirstChild("HOMERHUB_UI")
 	if old then old:Destroy() end
+
+	local accentColor = Config.GetAccentColor()
+	local accentListeners: { (Color3) -> () } = {}
+
+	local function onAccentChanged(fn: (Color3) -> ())
+		table.insert(accentListeners, fn)
+		fn(accentColor)
+	end
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "HOMERHUB_UI"
@@ -40,52 +51,53 @@ function UI.Build()
 	modalCatcher.Parent = gui
 
 	-- ========================================================================
-	-- ПЛАВАЮЩАЯ ПАНЕЛЬ БИНДОВ (видна поверх игры при наличии биндов)
+	-- ПЛАВАЮЩАЯ ПАНЕЛЬ АКТИВНЫХ БИНДОВ (слева поверх игры)
 	-- ========================================================================
 	local keyListFrame = Instance.new("Frame")
 	keyListFrame.Name = "KeybindList"
-	keyListFrame.Size = UDim2.new(0, 196, 0, 32)
+	keyListFrame.Size = UDim2.new(0, 204, 0, 36)
 	keyListFrame.Position = UDim2.new(0, 16, 0.5, -60)
 	keyListFrame.BackgroundColor3 = BG_WINDOW
-	keyListFrame.BackgroundTransparency = 0.08
+	keyListFrame.BackgroundTransparency = 0.06
 	keyListFrame.BorderSizePixel = 0
 	keyListFrame.Visible = false
 	keyListFrame.ZIndex = 20
 	keyListFrame.Parent = gui
-	Instance.new("UICorner", keyListFrame).CornerRadius = UDim.new(0, 7)
-	Instance.new("UIStroke", keyListFrame).Color = BORDER_COL
+	Instance.new("UICorner", keyListFrame).CornerRadius = UDim.new(0, 8)
+	local klStroke = Instance.new("UIStroke", keyListFrame)
+	klStroke.Color = BORDER_COL
 
-	local klAccent = Instance.new("Frame")
-	klAccent.Size = UDim2.new(1, 0, 0, 2)
-	klAccent.BackgroundColor3 = NL_BLUE
-	klAccent.BorderSizePixel = 0
-	klAccent.ZIndex = 21
-	klAccent.Parent = keyListFrame
-	Instance.new("UICorner", klAccent).CornerRadius = UDim.new(0, 7)
+	local klTopBar = Instance.new("Frame")
+	klTopBar.Size = UDim2.new(1, 0, 0, 2)
+	klTopBar.BorderSizePixel = 0
+	klTopBar.ZIndex = 21
+	klTopBar.Parent = keyListFrame
+	Instance.new("UICorner", klTopBar).CornerRadius = UDim.new(0, 8)
+	onAccentChanged(function(c) klTopBar.BackgroundColor3 = c end)
 
 	local klHeader = Instance.new("TextLabel")
 	klHeader.Size = UDim2.new(1, -20, 0, 24)
-	klHeader.Position = UDim2.new(0, 10, 0, 3)
+	klHeader.Position = UDim2.new(0, 11, 0, 4)
 	klHeader.BackgroundTransparency = 1
-	klHeader.Text = "KEYBINDS"
+	klHeader.Text = "ACTIVE KEYBINDS"
 	klHeader.TextColor3 = TEXT_MAIN
 	klHeader.Font = Enum.Font.GothamBold
-	klHeader.TextSize = 11
+	klHeader.TextSize = 10
 	klHeader.TextXAlignment = Enum.TextXAlignment.Left
 	klHeader.ZIndex = 21
 	klHeader.Parent = keyListFrame
 
 	local klSep = Instance.new("Frame")
-	klSep.Size = UDim2.new(1, -16, 0, 1)
-	klSep.Position = UDim2.new(0, 8, 0, 27)
+	klSep.Size = UDim2.new(1, -18, 0, 1)
+	klSep.Position = UDim2.new(0, 9, 0, 28)
 	klSep.BackgroundColor3 = BORDER_COL
 	klSep.BorderSizePixel = 0
 	klSep.ZIndex = 21
 	klSep.Parent = keyListFrame
 
 	local klRowsHolder = Instance.new("Frame")
-	klRowsHolder.Size = UDim2.new(1, -16, 0, 0)
-	klRowsHolder.Position = UDim2.new(0, 8, 0, 31)
+	klRowsHolder.Size = UDim2.new(1, -18, 0, 0)
+	klRowsHolder.Position = UDim2.new(0, 9, 0, 33)
 	klRowsHolder.BackgroundTransparency = 1
 	klRowsHolder.ZIndex = 21
 	klRowsHolder.Parent = keyListFrame
@@ -113,7 +125,6 @@ function UI.Build()
 	end)
 
 	type KeybindEntry = {
-		name: string,
 		getBind: () -> Enum.KeyCode?,
 		getState: () -> boolean,
 		row: Frame,
@@ -131,9 +142,10 @@ function UI.Build()
 				entry.row.Visible = true
 				entry.row.Position = UDim2.new(0, 0, 0, visibleCount * 22)
 				entry.keyLbl.Text = "[" .. bind.Name .. "]"
+				entry.keyLbl.TextColor3 = accentColor
 				entry.stateLbl.Text = active and "ON" or "OFF"
 				entry.stateLbl.TextColor3 = active and COL_ON or TEXT_DIM
-				entry.stateLbl.BackgroundColor3 = active and Color3.fromRGB(16, 42, 32) or BG_CONTROL
+				entry.stateLbl.BackgroundColor3 = active and Color3.fromRGB(16, 44, 34) or BG_CONTROL
 				visibleCount += 1
 			else
 				entry.row.Visible = false
@@ -142,32 +154,44 @@ function UI.Build()
 
 		if visibleCount > 0 then
 			local listH = visibleCount * 22
-			klRowsHolder.Size = UDim2.new(1, -16, 0, listH)
-			keyListFrame.Size = UDim2.new(0, 196, 0, 35 + listH)
+			klRowsHolder.Size = UDim2.new(1, -18, 0, listH)
+			keyListFrame.Size = UDim2.new(0, 204, 0, 38 + listH)
 			keyListFrame.Visible = true
 		else
 			keyListFrame.Visible = false
 		end
 	end
+	onAccentChanged(function() refreshKeyList() end)
 
 	-- ========================================================================
-	-- ОСНОВНОЕ ОКНО МЕНЮ
+	-- ОСНОВНОЕ ОКНО МЕНЮ (680 x 440)
 	-- ========================================================================
 	local window = Instance.new("Frame")
-	window.Size = UDim2.new(0, 640, 0, 410)
-	window.Position = UDim2.new(0.5, -320, 0.5, -205)
+	window.Size = UDim2.new(0, 680, 0, 440)
+	window.Position = UDim2.new(0.5, -340, 0.5, -220)
 	window.BackgroundColor3 = BG_WINDOW
 	window.BorderSizePixel = 0
 	window.ClipsDescendants = true
 	window.Parent = gui
-	Instance.new("UICorner", window).CornerRadius = UDim.new(0, 8)
-	Instance.new("UIStroke", window).Color = BORDER_COL
+	Instance.new("UICorner", window).CornerRadius = UDim.new(0, 10)
+	local winStroke = Instance.new("UIStroke", window)
+	winStroke.Color = BORDER_COL
+	winStroke.Thickness = 1.2
 
 	local winScale = Instance.new("UIScale")
 	winScale.Parent = window
 
+	-- Верхняя неоновая полоска окна
+	local winTopGlow = Instance.new("Frame")
+	winTopGlow.Size = UDim2.new(1, 0, 0, 2)
+	winTopGlow.BorderSizePixel = 0
+	winTopGlow.ZIndex = 10
+	winTopGlow.Parent = window
+	onAccentChanged(function(c) winTopGlow.BackgroundColor3 = c end)
+
+	-- Левая панель навигации
 	local sidebar = Instance.new("Frame")
-	sidebar.Size = UDim2.new(0, 164, 1, 0)
+	sidebar.Size = UDim2.new(0, 172, 1, 0)
 	sidebar.BackgroundColor3 = BG_SIDEBAR
 	sidebar.BorderSizePixel = 0
 	sidebar.Parent = window
@@ -180,19 +204,31 @@ function UI.Build()
 	sideBorder.Parent = sidebar
 
 	local logo = Instance.new("TextLabel")
-	logo.Size = UDim2.new(1, -24, 0, 48)
-	logo.Position = UDim2.new(0, 16, 0, 4)
+	logo.Size = UDim2.new(1, -24, 0, 30)
+	logo.Position = UDim2.new(0, 16, 0, 12)
 	logo.BackgroundTransparency = 1
-	logo.Text = "HomerHub"
+	logo.Text = "HOMERHUB"
 	logo.TextColor3 = Color3.new(1, 1, 1)
 	logo.Font = Enum.Font.GothamBlack
-	logo.TextSize = 20
+	logo.TextSize = 19
 	logo.TextXAlignment = Enum.TextXAlignment.Left
 	logo.Parent = sidebar
 
+	local logoSub = Instance.new("TextLabel")
+	logoSub.Size = UDim2.new(1, -24, 0, 14)
+	logoSub.Position = UDim2.new(0, 16, 0, 38)
+	logoSub.BackgroundTransparency = 1
+	logoSub.Text = "PREMIUM SUITE · V2.0"
+	logoSub.Font = Enum.Font.GothamBold
+	logoSub.TextSize = 9
+	logoSub.TextXAlignment = Enum.TextXAlignment.Left
+	logoSub.Parent = sidebar
+	onAccentChanged(function(c) logoSub.TextColor3 = c end)
+
+	-- Футер пользователя в сайдбаре
 	local userFooter = Instance.new("Frame")
-	userFooter.Size = UDim2.new(1, 0, 0, 44)
-	userFooter.Position = UDim2.new(0, 0, 1, -44)
+	userFooter.Size = UDim2.new(1, 0, 0, 48)
+	userFooter.Position = UDim2.new(0, 0, 1, -48)
 	userFooter.BackgroundTransparency = 1
 	userFooter.Parent = sidebar
 
@@ -202,31 +238,51 @@ function UI.Build()
 	uLine.BorderSizePixel = 0
 	uLine.Parent = userFooter
 
+	local avatarBadge = Instance.new("Frame")
+	avatarBadge.Size = UDim2.new(0, 26, 0, 26)
+	avatarBadge.Position = UDim2.new(0, 14, 0.5, -13)
+	avatarBadge.BackgroundColor3 = BG_CONTROL
+	avatarBadge.Parent = userFooter
+	Instance.new("UICorner", avatarBadge).CornerRadius = UDim.new(1, 0)
+	local avStroke = Instance.new("UIStroke", avatarBadge)
+	onAccentChanged(function(c) avStroke.Color = c end)
+
+	local avLetter = Instance.new("TextLabel")
+	avLetter.Size = UDim2.new(1, 0, 1, 0)
+	avLetter.BackgroundTransparency = 1
+	avLetter.Text = string.upper(string.sub(player.DisplayName, 1, 1))
+	avLetter.TextColor3 = TEXT_MAIN
+	avLetter.Font = Enum.Font.GothamBlack
+	avLetter.TextSize = 12
+	avLetter.Parent = avatarBadge
+
 	local uName = Instance.new("TextLabel")
-	uName.Size = UDim2.new(1, -24, 0, 18)
-	uName.Position = UDim2.new(0, 14, 0, 6)
+	uName.Size = UDim2.new(1, -54, 0, 16)
+	uName.Position = UDim2.new(0, 48, 0, 8)
 	uName.BackgroundTransparency = 1
-	uName.Text = player.Name
+	uName.Text = player.DisplayName
 	uName.TextColor3 = TEXT_MAIN
 	uName.Font = Enum.Font.GothamBold
 	uName.TextSize = 12
 	uName.TextXAlignment = Enum.TextXAlignment.Left
+	uName.TextTruncate = Enum.TextTruncate.AtEnd
 	uName.Parent = userFooter
 
 	local uSub = Instance.new("TextLabel")
-	uSub.Size = UDim2.new(1, -24, 0, 14)
-	uSub.Position = UDim2.new(0, 14, 0, 23)
+	uSub.Size = UDim2.new(1, -54, 0, 14)
+	uSub.Position = UDim2.new(0, 48, 0, 24)
 	uSub.BackgroundTransparency = 1
-	uSub.Text = "HomerHub · v1.3"
-	uSub.TextColor3 = NL_BLUE
+	uSub.Text = "Active Session"
+	uSub.TextColor3 = COL_ON
 	uSub.Font = Enum.Font.GothamMedium
-	uSub.TextSize = 11
+	uSub.TextSize = 10
 	uSub.TextXAlignment = Enum.TextXAlignment.Left
 	uSub.Parent = userFooter
 
+	-- Верхняя панель заголовка
 	local topbar = Instance.new("Frame")
-	topbar.Size = UDim2.new(1, -164, 0, 46)
-	topbar.Position = UDim2.new(0, 164, 0, 0)
+	topbar.Size = UDim2.new(1, -172, 0, 48)
+	topbar.Position = UDim2.new(0, 172, 0, 0)
 	topbar.BackgroundTransparency = 1
 	topbar.Parent = window
 
@@ -236,56 +292,47 @@ function UI.Build()
 	topLine.BackgroundColor3 = BORDER_COL
 	topLine.BorderSizePixel = 0
 	topLine.Parent = topbar
-
-	local topBadge = Instance.new("Frame")
-	topBadge.Size = UDim2.new(0, 142, 0, 26)
-	topBadge.Position = UDim2.new(0, 16, 0.5, -13)
-	topBadge.BackgroundColor3 = BG_CARD
-	topBadge.BorderSizePixel = 0
-	topBadge.Parent = topbar
-	Instance.new("UICorner", topBadge).CornerRadius = UDim.new(0, 5)
-	Instance.new("UIStroke", topBadge).Color = BORDER_COL
-
-	local topBadgeText = Instance.new("TextLabel")
-	topBadgeText.Size = UDim2.new(1, 0, 1, 0)
-	topBadgeText.BackgroundTransparency = 1
-	topBadgeText.Text = "HomerHub · Modular"
-	topBadgeText.TextColor3 = TEXT_MAIN
-	topBadgeText.Font = Enum.Font.GothamMedium
-	topBadgeText.TextSize = 12
-	topBadgeText.Parent = topBadge
-
+	local tabTitleLbl = Instance.new("TextLabel")
+	tabTitleLbl.Size = UDim2.new(0, 220, 1, 0)
+	tabTitleLbl.Position = UDim2.new(0, 18, 0, 0)
+	tabTitleLbl.BackgroundTransparency = 1
+	tabTitleLbl.Text = "Movement"
+	tabTitleLbl.TextColor3 = TEXT_MAIN
+	tabTitleLbl.Font = Enum.Font.GothamBold
+	tabTitleLbl.TextSize = 15
+	tabTitleLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tabTitleLbl.Parent = topbar
 	local keyHint = Instance.new("TextLabel")
-	keyHint.Size = UDim2.new(0, 150, 1, 0)
-	keyHint.Position = UDim2.new(1, -166, 0, 0)
-	keyHint.BackgroundTransparency = 1
-	keyHint.Text = "Toggle UI: [Insert]"
+	keyHint.Size = UDim2.new(0, 160, 0, 24)
+	keyHint.Position = UDim2.new(1, -176, 0.5, -12)
+	keyHint.BackgroundColor3 = BG_CARD
+	keyHint.Text = "Menu: [" .. Config.MenuKey.Name .. "]"
 	keyHint.TextColor3 = TEXT_DIM
-	keyHint.Font = Enum.Font.GothamMedium
+	keyHint.Font = Enum.Font.GothamBold
 	keyHint.TextSize = 11
-	keyHint.TextXAlignment = Enum.TextXAlignment.Right
 	keyHint.Parent = topbar
-
+	Instance.new("UICorner", keyHint).CornerRadius = UDim.new(0, 6)
+	Instance.new("UIStroke", keyHint).Color = BORDER_COL
 	local contentArea = Instance.new("Frame")
-	contentArea.Size = UDim2.new(1, -164, 1, -46)
-	contentArea.Position = UDim2.new(0, 164, 0, 46)
+	contentArea.Size = UDim2.new(1, -172, 1, -48)
+	contentArea.Position = UDim2.new(0, 172, 0, 48)
 	contentArea.BackgroundTransparency = 1
 	contentArea.Parent = window
-
 	-- Попап настройки бинда
 	local bindPopup = Instance.new("Frame")
-	bindPopup.Size = UDim2.new(0, 210, 0, 108)
-	bindPopup.Position = UDim2.new(0.5, -105, 0.5, -54)
-	bindPopup.BackgroundColor3 = Color3.fromRGB(13, 19, 30)
+	bindPopup.Size = UDim2.new(0, 224, 0, 114)
+	bindPopup.Position = UDim2.new(0.5, -112, 0.5, -57)
+	bindPopup.BackgroundColor3 = Color3.fromRGB(13, 18, 29)
 	bindPopup.BorderSizePixel = 0
 	bindPopup.Visible = false
 	bindPopup.ZIndex = 30
 	bindPopup.Parent = window
-	Instance.new("UICorner", bindPopup).CornerRadius = UDim.new(0, 7)
-	Instance.new("UIStroke", bindPopup).Color = NL_BLUE
-
+	Instance.new("UICorner", bindPopup).CornerRadius = UDim.new(0, 8)
+	local popupStroke = Instance.new("UIStroke", bindPopup)
+	popupStroke.Thickness = 1.4
+	onAccentChanged(function(c) popupStroke.Color = c end)
 	local popupTitle = Instance.new("TextLabel")
-	popupTitle.Size = UDim2.new(1, -24, 0, 28)
+	popupTitle.Size = UDim2.new(1, -36, 0, 28)
 	popupTitle.Position = UDim2.new(0, 12, 0, 4)
 	popupTitle.BackgroundTransparency = 1
 	popupTitle.Text = "Keybind"
@@ -306,28 +353,28 @@ function UI.Build()
 	popupClose.ZIndex = 31
 	popupClose.Parent = bindPopup
 	local popupKeyBtn = Instance.new("TextButton")
-	popupKeyBtn.Size = UDim2.new(1, -24, 0, 28)
+	popupKeyBtn.Size = UDim2.new(1, -24, 0, 30)
 	popupKeyBtn.Position = UDim2.new(0, 12, 0, 38)
 	popupKeyBtn.BackgroundColor3 = BG_CONTROL
 	popupKeyBtn.Text = "Key: None"
 	popupKeyBtn.TextColor3 = TEXT_MAIN
-	popupKeyBtn.Font = Enum.Font.GothamMedium
+	popupKeyBtn.Font = Enum.Font.GothamBold
 	popupKeyBtn.TextSize = 12
 	popupKeyBtn.ZIndex = 31
 	popupKeyBtn.Parent = bindPopup
-	Instance.new("UICorner", popupKeyBtn).CornerRadius = UDim.new(0, 5)
+	Instance.new("UICorner", popupKeyBtn).CornerRadius = UDim.new(0, 6)
 	Instance.new("UIStroke", popupKeyBtn).Color = BORDER_COL
 	local popupClearBtn = Instance.new("TextButton")
-	popupClearBtn.Size = UDim2.new(1, -24, 0, 24)
-	popupClearBtn.Position = UDim2.new(0, 12, 0, 74)
-	popupClearBtn.BackgroundColor3 = Color3.fromRGB(35, 22, 28)
+	popupClearBtn.Size = UDim2.new(1, -24, 0, 26)
+	popupClearBtn.Position = UDim2.new(0, 12, 0, 76)
+	popupClearBtn.BackgroundColor3 = Color3.fromRGB(38, 20, 27)
 	popupClearBtn.Text = "Clear Bind"
 	popupClearBtn.TextColor3 = Color3.fromRGB(255, 105, 115)
-	popupClearBtn.Font = Enum.Font.GothamMedium
+	popupClearBtn.Font = Enum.Font.GothamBold
 	popupClearBtn.TextSize = 11
 	popupClearBtn.ZIndex = 31
 	popupClearBtn.Parent = bindPopup
-	Instance.new("UICorner", popupClearBtn).CornerRadius = UDim.new(0, 5)
+	Instance.new("UICorner", popupClearBtn).CornerRadius = UDim.new(0, 6)
 	local activeSetter: ((Enum.KeyCode?) -> ())? = nil
 	local activeBadgeUpd: (() -> ())? = nil
 	popupClose.MouseButton1Click:Connect(function()
@@ -336,7 +383,7 @@ function UI.Build()
 	end)
 	popupKeyBtn.MouseButton1Click:Connect(function()
 	popupKeyBtn.Text = "Press any key..."
-	popupKeyBtn.TextColor3 = NL_BLUE
+	popupKeyBtn.TextColor3 = accentColor
 	UI.ListeningBindCallback = function(newKey: Enum.KeyCode?)
 	if activeSetter then activeSetter(newKey) end
 	if activeBadgeUpd then activeBadgeUpd() end
@@ -354,15 +401,21 @@ function UI.Build()
 	popupKeyBtn.TextColor3 = TEXT_MAIN
 	end)
 	local activeTab = "Movement"
-	local pages: { [string]: Frame } = {}
-	local tabButtons: { [string]: { btn: TextButton, bar: Frame, lbl: TextLabel } } = {}
+	local pages: { [string]: ScrollingFrame } = {}
+	local tabButtons: { [string]: { btn: TextButton, bar: Frame, lbl: TextLabel, title: string } } = {}
 	local api = { gui = gui }
+	function api.SetAccent(newColor: Color3)
+	accentColor = newColor
+	for _, fn in ipairs(accentListeners) do
+	fn(newColor)
+	end
+	end
 	function api.RefreshKeybinds()
 	refreshKeyList()
 	end
 	function api.AddSection(yPos: number, titleText: string)
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -24, 0, 16)
+	lbl.Size = UDim2.new(1, -28, 0, 16)
 	lbl.Position = UDim2.new(0, 16, 0, yPos)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = titleText
@@ -372,27 +425,28 @@ function UI.Build()
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = sidebar
 	end
-	function api.AddTab(id: string, displayText: string, yPos: number): Frame
+	function api.AddTab(id: string, displayText: string, yPos: number): { col1: Frame, col2: Frame }
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(1, -16, 0, 32)
-	btn.Position = UDim2.new(0, 8, 0, yPos)
-	btn.BackgroundColor3 = Color3.fromRGB(18, 28, 44)
+	btn.Size = UDim2.new(1, -18, 0, 34)
+	btn.Position = UDim2.new(0, 9, 0, yPos)
+	btn.BackgroundColor3 = Color3.fromRGB(18, 26, 41)
 	btn.BackgroundTransparency = (id == activeTab) and 0 or 1
 	btn.BorderSizePixel = 0
 	btn.AutoButtonColor = false
 	btn.Text = ""
 	btn.Parent = sidebar
-	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 7)
 	local bar = Instance.new("Frame")
 	bar.Size = UDim2.new(0, 3, 0, 18)
 	bar.Position = UDim2.new(0, 0, 0.5, -9)
-	bar.BackgroundColor3 = NL_BLUE
+	bar.BackgroundColor3 = accentColor
 	bar.BackgroundTransparency = (id == activeTab) and 0 or 1
 	bar.BorderSizePixel = 0
 	bar.Parent = btn
 	Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
+	onAccentChanged(function(c) bar.BackgroundColor3 = c end)
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -20, 1, 0)
+	lbl.Size = UDim2.new(1, -22, 1, 0)
 	lbl.Position = UDim2.new(0, 14, 0, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = displayText
@@ -401,17 +455,60 @@ function UI.Build()
 	lbl.TextSize = 13
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = btn
-	local page = Instance.new("Frame")
-	page.Size = UDim2.new(1, -28, 1, -24)
-	page.Position = UDim2.new(0, 14, 0, 12)
+	local page = Instance.new("ScrollingFrame")
+	page.Size = UDim2.new(1, -16, 1, -16)
+	page.Position = UDim2.new(0, 8, 0, 8)
 	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = BORDER_COL
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	page.Visible = (id == activeTab)
 	page.Parent = contentArea
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 6)
+	pad.PaddingBottom = UDim.new(0, 10)
+	pad.PaddingLeft = UDim.new(0, 8)
+	pad.PaddingRight = UDim.new(0, 10)
+	pad.Parent = page
+	local col1 = Instance.new("Frame")
+	col1.Name = "Col1"
+	col1.Size = UDim2.new(0.5, -6, 0, 0)
+	col1.AutomaticSize = Enum.AutomaticSize.Y
+	col1.BackgroundTransparency = 1
+	col1.Parent = page
+	local l1 = Instance.new("UIListLayout")
+	l1.Padding = UDim.new(0, 10)
+	l1.SortOrder = Enum.SortOrder.LayoutOrder
+	l1.Parent = col1
+	local col2 = Instance.new("Frame")
+	col2.Name = "Col2"
+	col2.Size = UDim2.new(0.5, -6, 0, 0)
+	col2.Position = UDim2.new(0.5, 6, 0, 0)
+	col2.AutomaticSize = Enum.AutomaticSize.Y
+	col2.BackgroundTransparency = 1
+	col2.Parent = page
+	local l2 = Instance.new("UIListLayout")
+	l2.Padding = UDim.new(0, 10)
+	l2.SortOrder = Enum.SortOrder.LayoutOrder
+	l2.Parent = col2
 	pages[id] = page
-	tabButtons[id] = { btn = btn, bar = bar, lbl = lbl }
+	tabButtons[id] = { btn = btn, bar = bar, lbl = lbl, title = displayText }
+	btn.MouseEnter:Connect(function()
+	if activeTab ~= id then
+	TweenService:Create(btn, tweenFast, { BackgroundTransparency = 0.55 }):Play()
+	end
+	end)
+	btn.MouseLeave:Connect(function()
+	if activeTab ~= id then
+	TweenService:Create(btn, tweenFast, { BackgroundTransparency = 1 }):Play()
+	end
+	end)
 	btn.MouseButton1Click:Connect(function()
 	if activeTab == id then return end
 	activeTab = id
+	tabTitleLbl.Text = displayText
 	bindPopup.Visible = false
 	for tabId, p in pages do p.Visible = (tabId == id) end
 	for tabId, info in tabButtons do
@@ -421,39 +518,74 @@ function UI.Build()
 	TweenService:Create(info.lbl, tweenFast, { TextColor3 = sel and Color3.new(1, 1, 1) or TEXT_DIM }):Play()
 	end
 	end)
-	return page
+	return { col1 = col1, col2 = col2 }
 	end
-	function api.AddGroupBox(page: Frame, titleText: string, colIndex: number, yPos: number, height: number): Frame
-	local xOffset = (colIndex == 1) and 0 or 230
+	-- Карточка с автоматической раскладкой элементов внутри
+	function api.AddCard(column: Frame, titleText: string): Frame
 	local box = Instance.new("Frame")
-	box.Size = UDim2.new(0, 218, 0, height)
-	box.Position = UDim2.new(0, xOffset, 0, yPos)
+	box.Size = UDim2.new(1, 0, 0, 0)
+	box.AutomaticSize = Enum.AutomaticSize.Y
 	box.BackgroundColor3 = BG_CARD
 	box.BorderSizePixel = 0
-	box.Parent = page
-	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+	box.Parent = column
+	Instance.new("UICorner", box).CornerRadius = UDim.new(0, 8)
 	Instance.new("UIStroke", box).Color = BORDER_COL
-	local hdr = Instance.new("TextLabel")
-	hdr.Size = UDim2.new(1, -20, 0, 28)
-	hdr.Position = UDim2.new(0, 12, 0, 2)
-	hdr.BackgroundTransparency = 1
-	hdr.Text = titleText
-	hdr.TextColor3 = TEXT_MAIN
-	hdr.Font = Enum.Font.GothamBold
-	hdr.TextSize = 12
-	hdr.TextXAlignment = Enum.TextXAlignment.Left
+	local hdr = Instance.new("Frame")
+	hdr.Size = UDim2.new(1, 0, 0, 32)
+	hdr.BackgroundColor3 = BG_CARD_HDR
+	hdr.BorderSizePixel = 0
 	hdr.Parent = box
+	Instance.new("UICorner", hdr).CornerRadius = UDim.new(0, 8)
+	local hdrCover = Instance.new("Frame")
+	hdrCover.Size = UDim2.new(1, 0, 0, 8)
+	hdrCover.Position = UDim2.new(0, 0, 1, -8)
+	hdrCover.BackgroundColor3 = BG_CARD_HDR
+	hdrCover.BorderSizePixel = 0
+	hdrCover.Parent = hdr
+	local hdrDot = Instance.new("Frame")
+	hdrDot.Size = UDim2.new(0, 6, 0, 6)
+	hdrDot.Position = UDim2.new(0, 12, 0.5, -3)
+	hdrDot.BorderSizePixel = 0
+	hdrDot.Parent = hdr
+	Instance.new("UICorner", hdrDot).CornerRadius = UDim.new(1, 0)
+	onAccentChanged(function(c) hdrDot.BackgroundColor3 = c end)
+	local hdrTitle = Instance.new("TextLabel")
+	hdrTitle.Size = UDim2.new(1, -30, 1, 0)
+	hdrTitle.Position = UDim2.new(0, 24, 0, 0)
+	hdrTitle.BackgroundTransparency = 1
+	hdrTitle.Text = titleText
+	hdrTitle.TextColor3 = TEXT_MAIN
+	hdrTitle.Font = Enum.Font.GothamBold
+	hdrTitle.TextSize = 12
+	hdrTitle.TextXAlignment = Enum.TextXAlignment.Left
+	hdrTitle.Parent = hdr
 	local sep = Instance.new("Frame")
-	sep.Size = UDim2.new(1, -20, 0, 1)
-	sep.Position = UDim2.new(0, 10, 0, 30)
+	sep.Size = UDim2.new(1, 0, 0, 1)
+	sep.Position = UDim2.new(0, 0, 1, 0)
 	sep.BackgroundColor3 = BORDER_COL
 	sep.BorderSizePixel = 0
-	sep.Parent = box
-	return box
+	sep.Parent = hdr
+	local body = Instance.new("Frame")
+	body.Name = "Body"
+	body.Size = UDim2.new(1, 0, 0, 0)
+	body.Position = UDim2.new(0, 0, 0, 33)
+	body.AutomaticSize = Enum.AutomaticSize.Y
+	body.BackgroundTransparency = 1
+	body.Parent = box
+	local bPad = Instance.new("UIPadding")
+	bPad.PaddingTop = UDim.new(0, 8)
+	bPad.PaddingBottom = UDim.new(0, 10)
+	bPad.PaddingLeft = UDim.new(0, 12)
+	bPad.PaddingRight = UDim.new(0, 12)
+	bPad.Parent = body
+	local bLayout = Instance.new("UIListLayout")
+	bLayout.Padding = UDim.new(0, 8)
+	bLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	bLayout.Parent = body
+	return body
 	end
 	function api.AddToggle(
 	parent: Frame,
-	yPos: number,
 	labelText: string,
 	initial: boolean,
 	onChange: (boolean) -> (),
@@ -463,12 +595,11 @@ function UI.Build()
 	)
 	local state = initial
 	local row = Instance.new("Frame")
-	row.Size = UDim2.new(1, -20, 0, 28)
-	row.Position = UDim2.new(0, 10, 0, yPos)
+	row.Size = UDim2.new(1, 0, 0, 24)
 	row.BackgroundTransparency = 1
 	row.Parent = parent
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -76, 1, 0)
+	lbl.Size = UDim2.new(1, -80, 1, 0)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText
 	lbl.TextColor3 = state and TEXT_MAIN or TEXT_DIM
@@ -477,27 +608,32 @@ function UI.Build()
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = row
 	local switch = Instance.new("TextButton")
-	switch.Size = UDim2.new(0, 34, 0, 16)
-	switch.Position = UDim2.new(1, -34, 0.5, -8)
-	switch.BackgroundColor3 = state and Color3.fromRGB(16, 68, 120) or BG_CONTROL
+	switch.Size = UDim2.new(0, 36, 0, 18)
+	switch.Position = UDim2.new(1, -36, 0.5, -9)
+	switch.BackgroundColor3 = state and accentColor or BG_CONTROL
 	switch.Text = ""
 	switch.AutoButtonColor = false
 	switch.Parent = row
 	Instance.new("UICorner", switch).CornerRadius = UDim.new(1, 0)
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 12, 0, 12)
-	knob.Position = state and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-	knob.BackgroundColor3 = state and NL_BLUE or Color3.fromRGB(115, 128, 150)
+	knob.Size = UDim2.new(0, 14, 0, 14)
+	knob.Position = state and UDim2.new(0, 20, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+	knob.BackgroundColor3 = state and Color3.new(1, 1, 1) or Color3.fromRGB(130, 144, 170)
 	knob.BorderSizePixel = 0
 	knob.Parent = switch
 	Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
+	onAccentChanged(function(c)
+	if state then
+	switch.BackgroundColor3 = c
+	end
+	end)
 	local function setVisual(v: boolean)
 	state = v
 	TweenService:Create(lbl, tweenFast, { TextColor3 = state and TEXT_MAIN or TEXT_DIM }):Play()
-	TweenService:Create(switch, tweenFast, { BackgroundColor3 = state and Color3.fromRGB(16, 68, 120) or BG_CONTROL }):Play()
+	TweenService:Create(switch, tweenFast, { BackgroundColor3 = state and accentColor or BG_CONTROL }):Play()
 	TweenService:Create(knob, tweenFast, {
-	Position = state and UDim2.new(0, 20, 0.5, -6) or UDim2.new(0, 2, 0.5, -6),
-	BackgroundColor3 = state and NL_BLUE or Color3.fromRGB(115, 128, 150)
+	Position = state and UDim2.new(0, 20, 0.5, -7) or UDim2.new(0, 2, 0.5, -7),
+	BackgroundColor3 = state and Color3.new(1, 1, 1) or Color3.fromRGB(130, 144, 170)
 	}):Play()
 	refreshKeyList()
 	end
@@ -508,22 +644,22 @@ function UI.Build()
 	end)
 	if bindGetter and bindSetter then
 	local bindBadge = Instance.new("TextButton")
-	bindBadge.Size = UDim2.new(0, 34, 0, 16)
-	bindBadge.Position = UDim2.new(1, -74, 0.5, -8)
+	bindBadge.Size = UDim2.new(0, 36, 0, 18)
+	bindBadge.Position = UDim2.new(1, -78, 0.5, -9)
 	bindBadge.BackgroundColor3 = BG_CONTROL
 	bindBadge.TextColor3 = TEXT_DIM
 	bindBadge.Font = Enum.Font.GothamBold
 	bindBadge.TextSize = 9
 	bindBadge.Parent = row
-	Instance.new("UICorner", bindBadge).CornerRadius = UDim.new(0, 4)
+	Instance.new("UICorner", bindBadge).CornerRadius = UDim.new(0, 5)
 	Instance.new("UIStroke", bindBadge).Color = BORDER_COL
 	local function updateBadge()
 	local k = bindGetter()
 	bindBadge.Text = k and k.Name or "-"
-	bindBadge.TextColor3 = k and NL_BLUE or TEXT_DIM
+	bindBadge.TextColor3 = k and accentColor or TEXT_DIM
 	end
 	updateBadge()
-	-- Регистрация строки в плавающей панели биндов
+	onAccentChanged(function() updateBadge() end)
 	local klRow = Instance.new("Frame")
 	klRow.Size = UDim2.new(1, 0, 0, 20)
 	klRow.BackgroundTransparency = 1
@@ -531,7 +667,7 @@ function UI.Build()
 	klRow.ZIndex = 22
 	klRow.Parent = klRowsHolder
 	local klName = Instance.new("TextLabel")
-	klName.Size = UDim2.new(0, 88, 1, 0)
+	klName.Size = UDim2.new(0, 96, 1, 0)
 	klName.BackgroundTransparency = 1
 	klName.Text = shortName or labelText:gsub("^Enable%s+", "")
 	klName.TextColor3 = TEXT_MAIN
@@ -545,7 +681,7 @@ function UI.Build()
 	klKey.Position = UDim2.new(1, -88, 0, 0)
 	klKey.BackgroundTransparency = 1
 	klKey.Text = "-"
-	klKey.TextColor3 = NL_BLUE
+	klKey.TextColor3 = accentColor
 	klKey.Font = Enum.Font.GothamBold
 	klKey.TextSize = 10
 	klKey.TextXAlignment = Enum.TextXAlignment.Right
@@ -563,7 +699,6 @@ function UI.Build()
 	klState.Parent = klRow
 	Instance.new("UICorner", klState).CornerRadius = UDim.new(0, 4)
 	table.insert(keybindEntries, {
-	name = klName.Text,
 	getBind = bindGetter,
 	getState = function() return state end,
 	row = klRow,
@@ -584,14 +719,13 @@ function UI.Build()
 	end
 	return setVisual
 	end
-	function api.AddSlider(parent: Frame, yPos: number, labelText: string, minV: number, maxV: number, initV: number, onChange: (number) -> ())
+	function api.AddSlider(parent: Frame, labelText: string, minV: number, maxV: number, initV: number, onChange: (number) -> ())
 	local holder = Instance.new("Frame")
-	holder.Size = UDim2.new(1, -20, 0, 38)
-	holder.Position = UDim2.new(0, 10, 0, yPos)
+	holder.Size = UDim2.new(1, 0, 0, 36)
 	holder.BackgroundTransparency = 1
 	holder.Parent = parent
 	local lbl = Instance.new("TextLabel")
-	lbl.Size = UDim2.new(1, -44, 0, 16)
+	lbl.Size = UDim2.new(1, -48, 0, 16)
 	lbl.BackgroundTransparency = 1
 	lbl.Text = labelText
 	lbl.TextColor3 = TEXT_DIM
@@ -600,17 +734,18 @@ function UI.Build()
 	lbl.TextXAlignment = Enum.TextXAlignment.Left
 	lbl.Parent = holder
 	local valBox = Instance.new("TextLabel")
-	valBox.Size = UDim2.new(0, 42, 0, 16)
-	valBox.Position = UDim2.new(1, -42, 0, 0)
+	valBox.Size = UDim2.new(0, 44, 0, 17)
+	valBox.Position = UDim2.new(1, -44, 0, 0)
 	valBox.BackgroundColor3 = BG_CONTROL
 	valBox.Text = tostring(initV)
 	valBox.TextColor3 = TEXT_MAIN
 	valBox.Font = Enum.Font.GothamBold
 	valBox.TextSize = 10
 	valBox.Parent = holder
-	Instance.new("UICorner", valBox).CornerRadius = UDim.new(0, 4)
+	Instance.new("UICorner", valBox).CornerRadius = UDim.new(0, 5)
+	Instance.new("UIStroke", valBox).Color = BORDER_COL
 	local track = Instance.new("TextButton")
-	track.Size = UDim2.new(1, 0, 0, 4)
+	track.Size = UDim2.new(1, 0, 0, 5)
 	track.Position = UDim2.new(0, 0, 0, 24)
 	track.BackgroundColor3 = BG_CONTROL
 	track.Text = ""
@@ -620,12 +755,13 @@ function UI.Build()
 	local r0 = math.clamp((initV - minV) / (maxV - minV), 0, 1)
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.new(r0, 0, 1, 0)
-	fill.BackgroundColor3 = NL_BLUE
+	fill.BackgroundColor3 = accentColor
 	fill.BorderSizePixel = 0
 	fill.Parent = track
 	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+	onAccentChanged(function(c) fill.BackgroundColor3 = c end)
 	local knob = Instance.new("Frame")
-	knob.Size = UDim2.new(0, 10, 0, 10)
+	knob.Size = UDim2.new(0, 11, 0, 11)
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(r0, 0, 0.5, 0)
 	knob.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -646,7 +782,7 @@ function UI.Build()
 	track.InputBegan:Connect(function(inp)
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
 	dragging = true
-	TweenService:Create(knob, TweenInfo.new(0.1), { Size = UDim2.new(0, 13, 0, 13) }):Play()
+	TweenService:Create(knob, TweenInfo.new(0.1), { Size = UDim2.new(0, 14, 0, 14) }):Play()
 	apply(inp.Position.X)
 	end
 	end)
@@ -658,20 +794,82 @@ function UI.Build()
 	UserInputService.InputEnded:Connect(function(inp)
 	if dragging and inp.UserInputType == Enum.UserInputType.MouseButton1 then
 	dragging = false
-	TweenService:Create(knob, TweenInfo.new(0.1), { Size = UDim2.new(0, 10, 0, 10) }):Play()
+	TweenService:Create(knob, TweenInfo.new(0.1), { Size = UDim2.new(0, 11, 0, 11) }):Play()
 	end
 	end)
 	end
+	-- Новый сегментированный селектор режимов
+	function api.AddSelector(parent: Frame, labelText: string, options: { string }, initial: string, onChange: (string) -> ())
+	local selected = initial
+	local holder = Instance.new("Frame")
+	holder.Size = UDim2.new(1, 0, 0, 44)
+	holder.BackgroundTransparency = 1
+	holder.Parent = parent
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 16)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = labelText
+	lbl.TextColor3 = TEXT_DIM
+	lbl.Font = Enum.Font.GothamMedium
+	lbl.TextSize = 11
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = holder
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, 0, 0, 24)
+	bar.Position = UDim2.new(0, 0, 0, 19)
+	bar.BackgroundColor3 = BG_CONTROL
+	bar.BorderSizePixel = 0
+	bar.Parent = holder
+	Instance.new("UICorner", bar).CornerRadius = UDim.new(0, 6)
+	Instance.new("UIStroke", bar).Color = BORDER_COL
+	local buttons: { [string]: TextButton } = {}
+	local count = #options
+	for i, opt in ipairs(options) do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1 / count, -4, 1, -4)
+	b.Position = UDim2.new((i - 1) / count, 2, 0, 2)
+	b.BackgroundColor3 = (opt == selected) and accentColor or BG_CONTROL
+	b.Text = opt
+	b.TextColor3 = (opt == selected) and Color3.new(1, 1, 1) or TEXT_DIM
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 10
+	b.AutoButtonColor = false
+	b.Parent = bar
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 5)
+	buttons[opt] = b
+	b.MouseButton1Click:Connect(function()
+	if selected == opt then return end
+	selected = opt
+	for name, btn in buttons do
+	local act = (name == selected)
+	TweenService:Create(btn, tweenFast, {
+	BackgroundColor3 = act and accentColor or BG_CONTROL,
+	TextColor3 = act and Color3.new(1, 1, 1) or TEXT_DIM
+	}):Play()
+	end
+	onChange(opt)
+	end)
+	end
+	onAccentChanged(function(c)
+	for name, btn in buttons do
+	if name == selected then
+	btn.BackgroundColor3 = c
+	end
+	end
+	end)
+	end
+	-- Перетаскивание окна за шапку или сайдбар
 	local draggingWin = false
 	local dragStart = Vector3.zero
 	local winStart = UDim2.new()
-	topbar.InputBegan:Connect(function(inp)
+	local function beginDrag(inp: InputObject)
 	if inp.UserInputType == Enum.UserInputType.MouseButton1 then
 	draggingWin = true
 	dragStart = inp.Position
 	winStart = window.Position
 	end
-	end)
+	end
+	topbar.InputBegan:Connect(beginDrag)
 	UserInputService.InputChanged:Connect(function(inp)
 	if draggingWin and inp.UserInputType == Enum.UserInputType.MouseMovement then
 	local delta = inp.Position - dragStart
@@ -690,11 +888,11 @@ function UI.Build()
 	if menuOpen then
 	window.Visible = true
 	TweenService:Create(winScale, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-	TweenService:Create(window, TweenInfo.new(0.18), { BackgroundTransparency = 0 }):Play()
+	TweenService:Create(window, tweenMed, { BackgroundTransparency = 0 }):Play()
 	else
 	bindPopup.Visible = false
 	UI.ListeningBindCallback = nil
-	local t = TweenService:Create(winScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.9 })
+	local t = TweenService:Create(winScale, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.92 })
 	TweenService:Create(window, TweenInfo.new(0.15), { BackgroundTransparency = 1 }):Play()
 	t.Completed:Once(function()
 	if not menuOpen then window.Visible = false end
