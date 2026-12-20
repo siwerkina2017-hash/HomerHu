@@ -21,23 +21,23 @@ local ROLE_COLORS = {
 	Innocent = Color3.fromRGB(65, 225, 115),
 }
 
-local mainConn: RBXScriptConnection? = nil
+local renderConn: RBXScriptConnection? = nil
+local logicConn: RBXScriptConnection? = nil
 local descAddConn: RBXScriptConnection? = nil
 local descRemConn: RBXScriptConnection? = nil
 
 local fovCircle: Frame? = nil
 local fovStroke: UIStroke? = nil
-local lastGrabTick = 0.0
-local farmIndex = 1
 
--- Событийный кэш объектов карты (ноль вызовов GetDescendants в кадре)
 local cachedGunDrop: BasePart? = nil
 local cachedCoins: { BasePart } = {}
 local coinSet: { [BasePart]: boolean } = {}
 
--- Кэш ролей с обновлением по таймеру 0.25с
 local roleCache: { [Player]: RoleInfo } = {}
 local lastRoleUpdate = 0.0
+local lastGrabTick = 0.0
+local lastLogicTick = 0.0
+local farmIndex = 1
 
 local function getMyParts(): (Model?, BasePart?, Humanoid?)
 	local char = player.Character
@@ -63,28 +63,11 @@ local function registerInstance(inst: Instance)
 end
 
 local function unregisterInstance(inst: Instance)
-	if inst == cachedGunDrop or (inst.Name == "GunDrop" and cachedGunDrop and inst:IsAncestorOf(cachedGunDrop)) then
+	if inst == cachedGunDrop or (cachedGunDrop and inst:IsAncestorOf(cachedGunDrop)) then
 		cachedGunDrop = nil
 	elseif inst:IsA("BasePart") and coinSet[inst] then
 		coinSet[inst] = nil
 	end
-end
-
-local function bootstrapWorldCache()
-	cachedGunDrop = nil
-	table.clear(cachedCoins)
-	table.clear(coinSet)
-
-	-- Однократная индексация при инициализации
-	for _, inst in workspace:GetDescendants() do
-		registerInstance(inst)
-	end
-
-	if descAddConn then descAddConn:Disconnect() end
-	if descRemConn then descRemConn:Disconnect() end
-
-	descAddConn = workspace.DescendantAdded:Connect(registerInstance)
-	descRemConn = workspace.DescendantRemoving:Connect(unregisterInstance)
 end
 
 local function hasToolNamed(p: Player, toolName: string): boolean
@@ -139,7 +122,7 @@ end
 
 function MM2.GetRole(p: Player): RoleInfo
 	local now = tick()
-	if (now - lastRoleUpdate) >= 0.25 then
+	if (now - lastRoleUpdate) >= 0.35 then
 		lastRoleUpdate = now
 		refreshAllRoles()
 	end
@@ -234,7 +217,7 @@ local function getNextValidCoin(): BasePart?
 			farmIndex = 1
 		end
 		local coin = cachedCoins[farmIndex]
-		if coin and coin.Parent and coinSet[coin] and coin.Transparency < 1 and coin:FindFirstChild("TouchInterest") then
+		if coin and coin.Parent and coinSet[coin] and coin.Transparency < 1 then
 			return coin
 		else
 			if coin then coinSet[coin] = nil end
@@ -266,10 +249,32 @@ function MM2.GrabGunOnce(): boolean
 end
 
 function MM2.Init(parentGui: ScreenGui)
-	if mainConn then mainConn:Disconnect() end
+	if renderConn then renderConn:Disconnect() end
+	if logicConn then logicConn:Disconnect() end
+	if descAddConn then descAddConn:Disconnect() end
+	if descRemConn then descRemConn:Disconnect() end
 	if fovCircle then fovCircle:Destroy() end
 
-	bootstrapWorldCache()
+	cachedGunDrop = nil
+	table.clear(cachedCoins)
+	table.clear(coinSet)
+
+	-- Индексируем только существующие контейнеры монет и GunDrop без обхода всей карты
+	for _, child in workspace:GetChildren() do
+		if child.Name == "GunDrop" then
+			registerInstance(child)
+		elseif child:IsA("Model") or child:IsA("Folder") then
+			local cc = child:FindFirstChild("CoinContainer")
+			if cc then
+				for _, c in cc:GetChildren() do
+					registerInstance(c)
+				end
+			end
+		end
+	end
+
+	descAddConn = workspace.DescendantAdded:Connect(registerInstance)
+	descRemConn = workspace.DescendantRemoving:Connect(unregisterInstance)
 	refreshAllRoles()
 
 	Players.PlayerRemoving:Connect(function(p)
@@ -294,8 +299,8 @@ function MM2.Init(parentGui: ScreenGui)
 	fovCircle = circle
 	fovStroke = stroke
 
-	mainConn = RunService.RenderStepped:Connect(function(dt)
-		-- 1. Круг FOV (обновляем только при включённом Aimbot + ShowFOV)
+	-- Лёгкий рендер-цикл: только FOV и плавный Aimbot при зажатой ПКМ
+	renderConn = RunService.RenderStepped:Connect(function(dt)
 		if fovCircle and fovStroke then
 			if Config.MM2_Aim_Enabled and Config.MM2_Aim_ShowFOV then
 				local mPos = UserInputService:GetMouseLocation()
@@ -303,13 +308,12 @@ function MM2.Init(parentGui: ScreenGui)
 				fovCircle.Position = UDim2.fromOffset(mPos.X, mPos.Y)
 				fovCircle.Size = UDim2.fromOffset(d, d)
 				fovStroke.Color = Config.GetAccentColor()
-				fovCircle.Visible = true
+				if not fovCircle.Visible then fovCircle.Visible = true end
 			elseif fovCircle.Visible then
 				fovCircle.Visible = false
 			end
 		end
 
-		-- 2. Aimbot
 		if Config.MM2_Aim_Enabled then
 			local activeHold = not Config.MM2_Aim_HoldRMB or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
 			if activeHold then
@@ -323,32 +327,36 @@ function MM2.Init(parentGui: ScreenGui)
 				end
 			end
 		end
+	end)
 
-		-- 3. Auto Grab Gun (работает по O(1) кэшу без сканирования workspace)
-		if Config.MM2_AutoGun and cachedGunDrop and (tick() - lastGrabTick) > 0.75 then
-			if MM2.GrabGunOnce() then
-				lastGrabTick = tick()
-			end
-		end
-
-		-- 4. Coin Farm (работает по O(1) кэшу без сканирования workspace)
+	-- Фоновый цикл автоматизации (20 Гц вместо 60-144 Гц)
+	logicConn = RunService.Heartbeat:Connect(function()
+		local now = tick()
+        local dt = now - lastLogicTick
+        if dt < 0.05 then return end
+        lastLogicTick = now
+        if Config.MM2_AutoGun and cachedGunDrop and (now - lastGrabTick) > 0.85 then
+        if MM2.GrabGunOnce() then
+        lastGrabTick = now
+        end
+        end
         if Config.MM2_CoinFarm and not Config.Fly_Enabled then
-            local _, hrp, hum = getMyParts()
-            if hrp and hum and hum.Health > 0 then
-            local targetCoin = getNextValidCoin()
-            if targetCoin then
-            local toCoin = targetCoin.Position - hrp.Position
-            local dist = toCoin.Magnitude
-            if dist < 3.2 then
-            farmIndex += 1
-            else
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            local step = math.min(dist, Config.MM2_FarmSpeed * dt)
-            hrp.CFrame = CFrame.new(hrp.Position + toCoin.Unit * step) * hrp.CFrame.Rotation
-            end
-            end
-            end
-            end
-            end)
-            end
-            return MM2
+        local _, hrp, hum = getMyParts()
+        if hrp and hum and hum.Health > 0 then
+        local targetCoin = getNextValidCoin()
+        if targetCoin then
+        local toCoin = targetCoin.Position - hrp.Position
+        local dist = toCoin.Magnitude
+        if dist < 3.4 then
+        farmIndex += 1
+        else
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        local step = math.min(dist, Config.MM2_FarmSpeed * dt)
+        hrp.CFrame = CFrame.new(hrp.Position + toCoin.Unit * step) * hrp.CFrame.Rotation
+        end
+        end
+        end
+        end
+        end)
+        end
+        return MM2
